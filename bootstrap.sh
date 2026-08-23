@@ -91,6 +91,16 @@ echo "→ Criando symlinks..."
 stow nvim   && echo "   ✓ nvim"
 stow --no-folding herdr && echo "   ✓ herdr"
 
+# ── Windows Terminal theme (só dentro do WSL) ──
+# Copia (não symlink): DrvFs sem Modo de Desenvolvedor não cria links
+# simbólicos que apps nativos do Windows conseguem seguir.
+if [[ -d /mnt/c/Users ]]; then
+  WT_DIR=$(compgen -G "/mnt/c/Users/*/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState" | head -1)
+  if [[ -n "$WT_DIR" ]]; then
+    cp windows-terminal/settings.json "$WT_DIR/settings.json" && echo "   ✓ windows-terminal"
+  fi
+fi
+
 echo ""
 echo "=== Pronto! ==="
 echo "Abra o nvim e deixe o Lazy instalar os plugins."

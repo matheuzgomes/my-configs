@@ -3,5 +3,4 @@ onboarding = false
 toggle_sidebar = "prefix+p"
 
 [theme]
-name = "catppuccin"
 auto_switch = false

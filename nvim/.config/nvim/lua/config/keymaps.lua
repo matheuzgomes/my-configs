@@ -4,6 +4,9 @@
 
 local map = LazyVim.safe_keymap_set
 
+-- SAIR DO INSERT MODE
+map("i", "jj", "<Esc>", { desc = "Exit insert mode" })
+
 -- SALVAR
 map("n", "<C-s>", ":w<CR>", { desc = "Save" })
 map("i", "<C-s>", "<Esc>:w<CR>a", { desc = "Save" })
