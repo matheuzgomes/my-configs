@@ -4,3 +4,6 @@ toggle_sidebar = "prefix+p"
 
 [theme]
 auto_switch = false
+
+[ui.sound]
+enabled = false
