@@ -298,6 +298,15 @@
       "skillFolderHash": "0c0636ed717a24e6ef837f5ba23becd240e8305f",
       "installedAt": "2026-11-06T13:53:29.026Z",
       "updatedAt": "2026-11-06T13:53:29.026Z"
+    },
+    "technical-writing": {
+      "source": "cursor/plugins",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cursor/plugins.git",
+      "skillPath": "harness/pstack/claude-code/skills/technical-writing/SKILL.md",
+      "skillFolderHash": "b1befecbc67dbcf6dfef7ed089d657a2f823223b",
+      "installedAt": "2026-11-27T20:43:27.213Z",
+      "updatedAt": "2026-11-27T20:43:27.213Z"
     }
   },
   "dismissed": {
