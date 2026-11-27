@@ -66,7 +66,7 @@ Não é versionado: credenciais (`.credentials.json`), histórico, projetos, ses
 
 ### Por que o settings.json é gerado
 
-O `~/.claude/settings.json` não é symlink. O `autoMode` só é lido das configurações do usuário, e ele contém dados da empresa que não podem ir para o repositório público. O arquivo privado fica em `~/.config/my-configs/claude.private.json` (ou no caminho de `CLAUDE_PRIVATE_SETTINGS`) e guarda só o que não pode ser público, por exemplo `{"autoMode": {...}}`. O `merge-settings.sh` junta três fontes, nesta ordem: o settings.json atual, o base e o privado. Valores do base e do privado ganham.
+O `~/.claude/settings.json` não é symlink. O `autoMode` só é lido das configurações do usuário, e ele pode ter dados privados que não devem ir para o repositório público. O arquivo privado fica em `~/.config/my-configs/claude.private.json` (ou no caminho de `CLAUDE_PRIVATE_SETTINGS`) e guarda só o que não pode ser público, por exemplo `{"autoMode": {...}}`. O `merge-settings.sh` junta três fontes, nesta ordem: o settings.json atual, o base e o privado. Valores do base e do privado ganham.
 
 ### Uso diário
 
