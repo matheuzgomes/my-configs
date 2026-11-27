@@ -2,3 +2,5 @@
 *.sock
 session.json
 .plugins.lock
+claude.private.json
+*.bak-*

@@ -32,11 +32,11 @@ install_deps() {
       echo "→ Instalando Homebrew..."
       /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     fi
-    brew install neovim herdr git ripgrep fd fzf stow lazygit
+    brew install neovim herdr git ripgrep fd fzf stow lazygit jq
   else
     # Ubuntu/Debian
     sudo apt-get update
-    sudo apt-get install -y git ripgrep fd-find fzf stow
+    sudo apt-get install -y git ripgrep fd-find fzf stow jq
 
     # fd no Ubuntu chama fdfind, cria alias
     if ! command -v fd &>/dev/null && command -v fdfind &>/dev/null; then
@@ -78,7 +78,7 @@ install_deps() {
   fi
 }
 
-echo -n "→ Instalar dependências? (nvim, herdr, rg, fd, fzf, lazygit) [S/n] "
+echo -n "→ Instalar dependências? (nvim, herdr, rg, fd, fzf, lazygit, jq) [S/n] "
 read -r answer
 if [[ "$answer" != "n" ]] && [[ "$answer" != "N" ]]; then
   install_deps
@@ -91,15 +91,60 @@ echo "→ Criando symlinks..."
 stow nvim   && echo "   ✓ nvim"
 stow --no-folding herdr && echo "   ✓ herdr"
 
+# ── Claude Code ────────────────────────────────
+echo -n "→ Configurar Claude Code (ai-memory, ~/.claude)? [S/n] "
+read -r answer_claude
+if [[ "$answer_claude" != "n" ]] && [[ "$answer_claude" != "N" ]]; then
+  # ai-memory antes do stow: `ai-memory setup` escreve os hooks em settings.json,
+  # e o merge-settings.sh (último passo) substitui esses hooks pelos do base.
+  export PATH="$HOME/.local/bin:$PATH"
+  if ! command -v ai-memory &>/dev/null; then
+    echo "→ Instalando ai-memory..."
+    curl -fsSL https://github.com/akitaonrails/ai-memory/releases/latest/download/install.sh | sh
+  fi
+  if ! ai-memory setup --agent claude-code; then
+    echo "   ⚠ ai-memory setup não concluído; rode depois: ai-memory setup --agent claude-code" >&2
+  fi
+
+  if ! stow --no-folding claude; then
+    echo "   ✗ stow claude falhou: arquivos já existem em ~/.claude. Veja \"Migração\" no README (stow --adopt)." >&2
+    exit 1
+  fi
+  echo "   ✓ claude"
+  if ! stow --no-folding agents; then
+    echo "   ✗ stow agents falhou: ~/.agents/.skill-lock.json já existe como arquivo. Veja \"Migração\" no README (stow --adopt)." >&2
+    exit 1
+  fi
+  echo "   ✓ agents"
+  if [[ "$OS" == "linux" ]]; then
+    if ! stow --no-folding ai-memory; then
+      echo "   ✗ stow ai-memory falhou: arquivos já existem em ~/.config/systemd/user. Veja \"Migração\" no README (stow --adopt)." >&2
+      exit 1
+    fi
+    echo "   ✓ ai-memory"
+    systemctl --user daemon-reload
+  fi
+
+  echo -n "→ Reinstalar as skills do lock (npx skills)? [S/n] "
+  read -r answer_skills
+  if [[ "$answer_skills" != "n" ]] && [[ "$answer_skills" != "N" ]]; then
+    if ! ./claude-settings/restore-skills.sh; then
+      echo "   ⚠ restore-skills falhou; rode de novo: ./claude-settings/restore-skills.sh" >&2
+    fi
+  fi
+
+  ./claude-settings/merge-settings.sh
+fi
+
 # ── Windows Terminal theme (só dentro do WSL) ──
 # Copia (não symlink): DrvFs sem Modo de Desenvolvedor não cria links
 # simbólicos que apps nativos do Windows conseguem seguir.
-if [[ -d /mnt/c/Users ]]; then
-  WT_DIR=$(compgen -G "/mnt/c/Users/*/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState" | head -1)
-  if [[ -n "$WT_DIR" ]]; then
-    cp windows-terminal/settings.json "$WT_DIR/settings.json" && echo "   ✓ windows-terminal"
-  fi
-fi
+#if [[ -d /mnt/c/Users ]]; then
+# WT_DIR=$(compgen -G "/mnt/c/Users/*/AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState" | head -1)
+#  if [[ -n "$WT_DIR" ]]; then
+#    cp windows-terminal/settings.json "$WT_DIR/settings.json" && echo "   ✓ windows-terminal"
+#  fi
+#fi
 
 echo ""
 echo "=== Pronto! ==="

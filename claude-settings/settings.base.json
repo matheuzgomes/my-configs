@@ -1,0 +1,205 @@
+{
+  "includeCoAuthoredBy": false,
+  "permissions": {
+    "defaultMode": "auto"
+  },
+  "model": "opus",
+  "skillOverrides": {
+    "ai-memory-learning-maintenance": "off",
+    "ai-memory-messaging": "off",
+    "ai-memory-retrieval": "off",
+    "ai-memory-routing-install": "off",
+    "ask-matt": "off",
+    "claude-handoff": "off",
+    "codebase-design": "off",
+    "diagnosing-bugs": "off",
+    "domain-modeling": "off",
+    "find-skills": "off",
+    "grilling": "off",
+    "handoff": "off",
+    "implement": "off",
+    "implement-spec": "off",
+    "improve-codebase-architecture": "off",
+    "ponytail": "off",
+    "ponytail-audit": "off",
+    "ponytail-debt": "off",
+    "ponytail-gain": "off",
+    "ponytail-help": "off",
+    "ponytail-review": "off",
+    "research": "off",
+    "retro": "off",
+    "setup-matt-pocock-skills": "off",
+    "tdd": "off",
+    "teach": "off",
+    "to-tickets": "off",
+    "triage": "off",
+    "wait-what": "off",
+    "wayfinder": "off",
+    "wizard": "off",
+    "anthropic-skills:built-in-browser": "off",
+    "anthropic-skills:chrome-browser": "off",
+    "anthropic-skills:computer-use": "off",
+    "anthropic-skills:deep-research": "off",
+    "anthropic-skills:docs": "off",
+    "anthropic-skills:docx": "off",
+    "anthropic-skills:google-workspace": "off",
+    "anthropic-skills:import-memory": "off",
+    "anthropic-skills:morning": "off",
+    "anthropic-skills:pdf": "off",
+    "anthropic-skills:pptx": "off",
+    "anthropic-skills:skill-creator": "off",
+    "anthropic-skills:xlsx": "off",
+    "claude-api": "off",
+    "dataviz": "off",
+    "fewer-permission-prompts": "off",
+    "init": "off",
+    "keybindings-help": "off",
+    "loop": "off",
+    "plugin-authoring": "off",
+    "run": "off",
+    "schedule": "off",
+    "security-review": "off",
+    "simplify": "off"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{ command -v systemctl >/dev/null 2>&1 && { systemctl --user is-active --quiet ai-memory.service </dev/null || systemctl --user start ai-memory.service </dev/null >/dev/null 2>&1; }; } ; AI_MEMORY_HOOK_HANDOFF_TIMEOUT_MINUTES=1 $HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event session-start --agent claude-code --server-url http://127.0.0.1:49374",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event user-prompt-submit --agent claude-code --server-url http://127.0.0.1:49374"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "SUBAGENT_CONTEXT_BUDGET=250000 SUBAGENT_CONTEXT_BUDGET_HAIKU=95000 $HOME/.claude/hooks/subagent-context-budget.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/hooks/explore-model-effort.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event post-tool-use --agent claude-code --server-url http://127.0.0.1:49374"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event pre-compact --agent claude-code --server-url http://127.0.0.1:49374"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event stop --agent claude-code --server-url http://127.0.0.1:49374"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event session-end --agent claude-code --server-url http://127.0.0.1:49374",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event subagent-start --agent claude-code --server-url http://127.0.0.1:49374"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event subagent-stop --agent claude-code --server-url http://127.0.0.1:49374"
+          }
+        ]
+      }
+    ]
+  },
+  "worktree": {
+    "baseRef": "fresh"
+  },
+  "enabledPlugins": {
+    "mattpocock-skills@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {},
+  "feedbackDrafts": "notify",
+  "modelSettings": {
+    "claude-sonnet-5": {
+      "effortLevel": "medium"
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-haiku-5-5": {
+      "effortLevel": "medium"
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "high",
+      "autoCompactWindow": 200000
+    }
+  },
+  "pluginConfigs": {},
+  "timeFormat": "auto",
+  "theme": "dark",
+  "autoCompactEnabled": true,
+  "inputNeededNotifEnabled": true
+}
