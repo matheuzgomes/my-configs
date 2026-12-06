@@ -39,6 +39,7 @@ def test_any_text_returns_a_dict_or_none_and_raises_nothing(name: str, text: str
         pytest.param(".pre-commit-config.yaml", nested(1000), id="yaml array 1000 deep"),
         pytest.param(".pre-commit-config.yaml", nested(100000), id="yaml array 100000 deep"),
         pytest.param("pyrightconfig.json", nested(100000), id="json array 100000 deep"),
+        pytest.param("pyrightconfig.json", nested(100), id="json array 100 deep, parsed on any stack"),
     ],
 )
 def test_arrays_nested_too_deep_to_parse_return_none(name: str, text: str):
@@ -51,3 +52,8 @@ def test_any_json_value_as_pyright_config_returns_a_dict_or_none(value: object):
     path = Path("/p") / "pyrightconfig.json"
     result = config_files.settings(Kind.JSON, path, json.dumps(value))
     assert result is None or isinstance(result, dict)
+
+
+def test_a_value_nested_within_the_depth_limit_keeps_its_settings():
+    text = '{"exclude": ' + nested(10) + "}"
+    assert config_files.settings(config_files.kind(Path("/p/pyrightconfig.json")), Path("/p/pyrightconfig.json"), text) == {"tool.pyright.exclude": json.loads(nested(10))}

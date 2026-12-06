@@ -74,6 +74,7 @@ FILE_PREFIXES = {
 }
 WORKFLOW_FOLDERS = frozenset({(".github", "workflows"), (".circleci", "")})
 SETTINGS_NAMES = frozenset({"settings.json", "settings.local.json"})
+MAX_DEPTH = 64
 INI_SECTIONS = (
     (re.compile(r"^coverage:(?P<rest>.+)$"), "tool.coverage.{rest}"),
     (re.compile(r"^mypy$"), "tool.mypy"),
@@ -139,10 +140,32 @@ def settings(watched: Kind, path: Path, text: str) -> dict[str, object] | None:
         return {}
     flat: dict[str, object] = {}
     try:
-        _flatten(READERS[watched](path, text), FILE_PREFIXES.get(path.name, ""), flat)
+        loaded = READERS[watched](path, text)
+        if _deeper_than(loaded, MAX_DEPTH):
+            return None
+        _flatten(loaded, FILE_PREFIXES.get(path.name, ""), flat)
     except (ValueError, configparser.Error, ImportError, AttributeError, RecursionError):
         return None
     return {_normalize_ruff(key): value for key, value in flat.items()}
+
+
+def _deeper_than(value: object, limit: int) -> bool:
+    """Whether the parsed value nests lists or tables more than `limit` levels, measured without recursion."""
+    stack: list[tuple[object, int]] = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        children = _children(item)
+        if children and depth > limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
+def _children(item: object) -> list[object]:
+    """The values a parsed list or table holds; none for a scalar."""
+    if isinstance(item, dict):
+        return list(item.values())
+    return list(item) if isinstance(item, list) else []
 
 
 def _read_toml(_path: Path, text: str) -> dict:
