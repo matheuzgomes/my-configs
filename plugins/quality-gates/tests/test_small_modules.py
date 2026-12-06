@@ -95,16 +95,6 @@ def test_a_changed_file_no_test_imports_is_reported_at_line_one_without_a_messag
     )
 
 
-def test_the_rule_is_off_when_its_variable_is_unset(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv(main_edits.SWITCH, raising=False)
-    assert main_edits.enabled() is False
-
-
-def test_the_rule_is_on_when_its_variable_is_on(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv(main_edits.SWITCH, "on")
-    assert main_edits.enabled() is True
-
-
 def test_only_the_changed_file_of_the_turn_is_reported(tmp_path: Path):
     unchanged = tmp_path / "a.py"
     changed = tmp_path / "b.py"

@@ -15,7 +15,7 @@ import pytest
 from test_server import make_root, section
 
 import hook as hook_script
-from quality_gates import client_build, environment, hooks, server
+from quality_gates import client_build, environment, hooks, runtime, server
 
 PLUGIN = Path(__file__).resolve().parents[1]
 SOURCE = PLUGIN / "client" / "qg-client.c"
@@ -175,11 +175,26 @@ def test_without_plugin_data_bin_hook_runs_the_hook_through_uv(tmp_path: Path) -
     assert output == f"run -q --no-project --python >=3.14 {PLUGIN}/hook.py user-prompt"
 
 
-def test_with_plugin_data_bin_hook_hands_the_event_to_the_client(tmp_path: Path) -> None:
+@pytest.mark.parametrize("through_link", [False, True])
+def test_with_plugin_data_bin_hook_hands_the_event_to_the_client_of_the_resolved_root(tmp_path: Path, *, through_link: bool) -> None:
     data = tmp_path / "data"
+    root = PLUGIN
+    if through_link:
+        root = tmp_path / "link"
+        root.symlink_to(PLUGIN)
+    write_shim(runtime.folder(data, PLUGIN), "qg-client")
+    env = hook_env(tmp_path / "bin", data)
+    env["CLAUDE_PLUGIN_ROOT"] = str(root)
+    output = run_hook(env)
+    assert output == f"{runtime.folder(data, PLUGIN)}/qg.sock user-prompt -- uv run -q --no-project --python >=3.14 {PLUGIN}/hook.py user-prompt"
+
+
+def test_bin_hook_ignores_a_client_at_the_flat_data_folder(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    write_shim(tmp_path / "bin", "uv")
     write_shim(data, "qg-client")
     output = run_hook(hook_env(tmp_path / "bin", data))
-    assert output == f"{data}/qg.sock user-prompt -- uv run -q --no-project --python >=3.14 {PLUGIN}/hook.py user-prompt"
+    assert output == f"run -q --no-project --python >=3.14 {PLUGIN}/hook.py user-prompt"
 
 
 def test_every_hook_command_calls_bin_hook_with_its_event() -> None:

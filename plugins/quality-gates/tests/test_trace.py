@@ -97,15 +97,15 @@ def test_recording_the_same_violation_again_replaces_its_note(base: Path):
     assert block(base) == HEADER + "Let through without a fix:\n- src/a.py: no-comments — new note"
 
 
-def test_settle_drops_pending_entries_and_keeps_released_ones(base: Path):
+def test_settle_drops_pending_entries_and_keeps_released_ones(base: Path) -> None:
     record(PENDING, [(found(base / "src" / "a.py"), "pending note")])
     record(RELEASED, [(found(base / "src" / "kept.py"), "kept")])
-    settle([base])
+    settle(base, {".", "src/a.py", "src/kept.py"})
     assert block(base) == HEADER + "Let through without a fix:\n- src/kept.py: no-comments — kept"
 
 
-def test_settle_on_a_repository_without_a_trace_creates_no_trace_file(base: Path, plugin_data: Path):
-    settle([base])
+def test_settle_on_a_repository_without_a_trace_creates_no_trace_file(base: Path, plugin_data: Path) -> None:
+    settle(base, {"."})
     assert sorted((plugin_data / "traces").glob("*.json")) == []
 
 

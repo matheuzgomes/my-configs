@@ -14,7 +14,7 @@ import sys
 import threading
 from pathlib import Path
 
-from quality_gates import environment, state
+from quality_gates import environment, runtime, state
 
 SOCKET = "qg.sock"
 LOCK = "qg-server.lock"
@@ -44,7 +44,7 @@ def _stamp(root: Path, path: Path) -> tuple[str, int, int]:
 
 
 def serve(data: Path, root: Path, idle_seconds: float = IDLE_SECONDS) -> None:
-    """Answer hook events on the socket in data until the server is idle, superseded or changed."""
+    """Answer hook events on the socket in data, the folder the socket and lock go in, until the server is idle, superseded or changed."""
     data.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (data / LOCK).open("wb") as lock:
         try:
@@ -152,7 +152,7 @@ def ensure_running(data: Path, root: Path) -> None:
     try:
         with socket.socket(socket.AF_UNIX) as probe:
             probe.settimeout(CONNECT_TIMEOUT)
-            probe.connect(str(data / SOCKET))
+            probe.connect(str(runtime.folder(data, root) / SOCKET))
     except OSError:
         _spawn(root)
 
@@ -174,7 +174,8 @@ def _spawn(root: Path) -> None:
 
 def main() -> None:
     """Serve the hook events of the plugin this module belongs to, from the plugin data folder."""
-    serve(state.data_folder(), Path(__file__).resolve().parent.parent)
+    root: Path = Path(__file__).resolve().parent.parent
+    serve(runtime.folder(state.data_folder(), root), root)
 
 
 if __name__ == "__main__":

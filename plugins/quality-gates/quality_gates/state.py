@@ -44,6 +44,7 @@ class Session:
     covered: the last coverage check of the changed lines: the key of what it looked at, and what it found.
     checked: the gate's own test run: the key of what it ran for and each case's outcome, or why it gave none.
     turn_texts: per Python source file, its text before the main chat's changes of the current user turn.
+    traced: the paths of the files whose hard violations the main chat's stops recorded as pending and that no clean stop has settled yet.
     working: per subagent still working, the time of its last hook event.
     """
 
@@ -64,6 +65,7 @@ class Session:
     base: dict[str, dict[str, bool]] = field(default_factory=dict)
     base_unable: dict[str, int] = field(default_factory=dict)
     turn_texts: dict[str, str] = field(default_factory=dict)
+    traced: list[str] = field(default_factory=list)
     covered: dict = field(default_factory=dict)
     checked: dict = field(default_factory=dict)
     working: dict[str, float] = field(default_factory=dict)

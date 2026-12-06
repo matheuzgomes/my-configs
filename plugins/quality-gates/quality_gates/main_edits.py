@@ -22,8 +22,8 @@ UNDO = "The change is already in the tree: put the file back as it was before it
 
 
 def enabled() -> bool:
-    """Whether the rule is on: the environment variable SWITCH is `on`."""
-    return environment.get(SWITCH) == "on"
+    """Whether the rule is on: unless the environment variable SWITCH is `off`."""
+    return environment.get(SWITCH) != "off"
 
 
 def begin_turn(record: Session) -> None:

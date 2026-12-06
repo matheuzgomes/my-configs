@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import hook as hook_script
-from quality_gates import environment, hooks, server, state
+from quality_gates import environment, hooks, runtime, server, state
 
 PLUGIN = Path(__file__).resolve().parents[1]
 SERVE_IDLE = 5
@@ -184,12 +184,13 @@ def test_a_socket_path_that_is_too_long_makes_serve_return(tmp_path: Path) -> No
 
 def test_running_the_module_serves_the_plugin_data_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     data = tmp_path / "data"
-    data.mkdir()
+    folder = runtime.folder(data, Path(server.__file__).resolve().parent.parent)
+    folder.mkdir(parents=True)
     monkeypatch.setattr(state, "data_folder", lambda: data)
-    with (data / server.LOCK).open("w") as held:
+    with (folder / server.LOCK).open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         runpy.run_module("quality_gates.server", run_name="__main__")
-    assert not (data / server.SOCKET).exists()
+    assert not (folder / server.SOCKET).exists()
 
 
 @pytest.mark.parametrize(
@@ -223,7 +224,8 @@ def test_ensure_running_spawns_the_server_only_without_a_listener(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, listening: bool
 ) -> None:
     data = tmp_path / "data"
-    data.mkdir()
+    folder = runtime.folder(data, tmp_path)
+    folder.mkdir(parents=True)
     marker = tmp_path / "spawned"
 
     def popen(*args: object, **kwargs: object) -> None:
@@ -233,7 +235,7 @@ def test_ensure_running_spawns_the_server_only_without_a_listener(
     with ExitStack() as stack:
         if listening:
             listener = stack.enter_context(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
-            listener.bind(str(data / server.SOCKET))
+            listener.bind(str(folder / server.SOCKET))
             listener.listen()
         server.ensure_running(data, tmp_path)
     assert marker.exists() == (not listening)

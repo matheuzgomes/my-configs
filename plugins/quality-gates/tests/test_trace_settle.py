@@ -5,7 +5,7 @@ import pytest
 
 from quality_gates import trace
 from quality_gates.trace import PENDING, RELEASED, block, guard, published, record, settle
-from test_trace import REFUSAL, found
+from test_trace import PENDING_A, REFUSAL, found
 
 
 def owe(top: Path, rule: str, kind: str, note: str = "") -> None:
@@ -17,8 +17,22 @@ def test_settle_clears_pending_entries_of_a_repository_after_one_with_no_trace(r
     (other / "src").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(other)], check=True)
     owe(other, "no-comments", PENDING)
-    settle([repository, other])
+    settle(repository, {"."})
+    settle(other, {".", "src/a.py"})
     assert block(other) == ""
+
+
+def test_settle_keeps_pending_entries_of_files_it_did_not_judge(repository: Path) -> None:
+    record(PENDING, [(found(repository / "src" / "a.py"), "the note")])
+    settle(repository, {".", "src/b.py"})
+    assert block(repository) == PENDING_A
+
+
+def test_settle_keeps_a_pending_entry_bound_to_a_branch(repository: Path) -> None:
+    record(PENDING, [(found(repository / "src" / "a.py"), "the note")])
+    published("gh pr create --title t", str(repository), "https://github.com/o/r/pull/1")
+    settle(repository, {"src/a.py"})
+    assert block(repository) == PENDING_A
 
 
 def test_guard_does_not_match_a_token_across_the_end_of_the_command(repository: Path) -> None:

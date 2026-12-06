@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import hook as hook_script
-from quality_gates import client_build, hooks, primer, suite, working_run
+from quality_gates import client_build, hooks, primer, runtime, suite, working_run
 from quality_gates.state import Session
 from quality_gates.stop_policy import Verdict, decide
 
@@ -390,7 +390,7 @@ def test_run_forgets_the_memoized_analyzer_runs_once(monkeypatch: pytest.MonkeyP
 def test_session_start_builds_the_client_from_the_plugin_source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path))
     hooks.session_start({"session_id": "s1", "cwd": str(tmp_path)})
-    assert (tmp_path / client_build.DIGEST).read_bytes().decode() == hashlib.sha256(hooks.SOURCE.read_bytes()).hexdigest()
+    assert (runtime.folder(tmp_path, hooks.SOURCE.parent.parent) / client_build.DIGEST).read_bytes().decode() == hashlib.sha256(hooks.SOURCE.read_bytes()).hexdigest()
 
 
 @pytest.mark.e2e

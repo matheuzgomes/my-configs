@@ -46,13 +46,12 @@ def record(kind: str, items: list[tuple[Violation, str]]) -> None:
         _replace(top, fresh)
 
 
-def settle(tops: Iterable[Path]) -> None:
-    """Drop the pending entries of these repositories: their last stop was clean."""
-    for top in tops:
-        if not _read(top):
-            continue
-        with _locked(top) as entries:
-            entries[:] = [entry for entry in entries if not _is_unsettled(entry)]
+def settle(top: Path, judged: set[str]) -> None:
+    """Drop the pending, unbound entries of the judged files of this repository: their last stop was clean."""
+    if not _read(top):
+        return
+    with _locked(top) as entries:
+        entries[:] = [entry for entry in entries if not _is_settled(entry, judged)]
 
 
 def block(top: Path) -> str:
@@ -145,8 +144,8 @@ def _replace(top: Path, fresh: list[dict]) -> None:
         entries[:] = [entry for entry in entries if _identity(entry) not in replaced] + fresh
 
 
-def _is_unsettled(entry: dict) -> bool:
-    return entry["kind"] == PENDING and entry["branch"] == ""
+def _is_settled(entry: dict, judged: set[str]) -> bool:
+    return entry["kind"] == PENDING and entry["branch"] == "" and entry["file"] in judged
 
 
 def _owed(top: Path) -> list[dict]:

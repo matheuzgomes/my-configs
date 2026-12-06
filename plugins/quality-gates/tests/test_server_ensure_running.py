@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gates import environment, server
+from quality_gates import environment, runtime, server
 from test_server import PLUGIN
 
 REAL_POPEN = subprocess.Popen
@@ -51,19 +51,36 @@ def test_a_listener_with_a_full_backlog_counts_as_down_after_the_connect_timeout
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     data = tmp_path / "data"
-    data.mkdir()
+    socket_path = runtime.folder(data, tmp_path) / server.SOCKET
+    socket_path.parent.mkdir(parents=True)
     marker = tmp_path / "spawned"
     monkeypatch.setattr(server.subprocess, "Popen", lambda *args, **kwargs: marker.touch())
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-        listener.bind(str(data / server.SOCKET))
+        listener.bind(str(socket_path))
         listener.listen(0)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as filler:
-            filler.connect(str(data / server.SOCKET))
+            filler.connect(str(socket_path))
             worker = threading.Thread(target=server.ensure_running, args=(data, tmp_path), daemon=True)
             worker.start()
             worker.join(timeout=5)
             assert not worker.is_alive()
             assert marker.exists()
+
+
+@pytest.mark.parametrize("place", ["flat", "other-root"])
+def test_a_server_of_another_root_does_not_count_as_running(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, place: str) -> None:
+    data = tmp_path / "data"
+    root = tmp_path / "root"
+    folder = data if place == "flat" else runtime.folder(data, tmp_path / "other")
+    socket_path = folder / server.SOCKET
+    socket_path.parent.mkdir(parents=True)
+    marker = tmp_path / "spawned"
+    monkeypatch.setattr(server, "_spawn", lambda spawned_root: marker.touch())
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(str(socket_path))
+        listener.listen(0)
+        server.ensure_running(data, root)
+    assert marker.exists()
 
 
 def test_spawn_runs_the_server_module_from_root_with_null_streams(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -95,4 +112,4 @@ def test_main_serves_the_plugin_data_folder_from_the_plugin_root(
     marker = tmp_path / "served"
     monkeypatch.setattr(server, "serve", lambda data, root: marker.write_text(f"{data}|{root}", encoding="utf-8"))
     server.main()
-    assert marker.read_text(encoding="utf-8") == f"{plugin_data}|{PLUGIN}"
+    assert marker.read_text(encoding="utf-8") == f"{runtime.folder(plugin_data, PLUGIN)}|{PLUGIN}"

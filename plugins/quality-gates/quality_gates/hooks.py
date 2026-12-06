@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from collections.abc import Callable, Iterable
 
-from quality_gates import client_build, config_guard, coverage_gate, file_gates, lint, main_edits, moves, primer, repo, reports, review_gate, running, shell, source, state, stop_policy, suite, tools, trace, working_run
+from quality_gates import client_build, config_guard, coverage_gate, file_gates, lint, main_edits, moves, primer, repo, reports, review_gate, running, runtime, shell, source, state, stop_policy, suite, tools, trace, working_run
 from quality_gates.duplicates import duplicates
 from quality_gates.stop_policy import Verdict
 from quality_gates.violation import Violation, render_all
@@ -230,7 +230,7 @@ def stop(payload: dict) -> dict | None:
     _note(found.minor)
     log: str | None = _release(decision, found.soft, justified, payload)
     if agent == state.MAIN:
-        _trace_main(decision, snapshot, found.hard, owed)
+        _trace_main(decision, snapshot, found.hard, owed, session_id)
     answer = _answer(decision, found, justified, log)
     _track(session_id, agent, answer)
     return answer
@@ -335,12 +335,19 @@ def _forget_fixed(snapshot: state.Session, owed: list[Violation]) -> None:
 _unreviewed: functools.partial[Violation] = functools.partial(Violation, line=1, rule=review_gate.REVIEW_RULE, message=UNREVIEWED, anchor="after the last review")
 
 
-def _trace_main(decision: stop_policy.Decision, snapshot: state.Session, hard: list[Violation], owed: list[Violation]) -> None:
+def _trace_main(decision: stop_policy.Decision, snapshot: state.Session, hard: list[Violation], owed: list[Violation], session_id: str) -> None:
     _forget_fixed(snapshot, owed)
     if decision.verdict == Verdict.CLEAN:
-        trace.settle(_tops(snapshot.originals))
+        names: list[str] = [*snapshot.originals, *snapshot.traced]
+        for top in _tops(names):
+            trace.settle(top, trace.judged_files(names, top))
+        with state.session(session_id) as record:
+            record.traced = []
     elif hard:
         trace.record(trace.PENDING, [(violation, violation.message) for violation in hard])
+        paths: set[str] = {violation.path for violation in hard}
+        with state.session(session_id) as record:
+            record.traced = sorted({*record.traced, *paths})
     if review_gate.enabled():
         owed = review_gate.unreviewed(snapshot.originals, snapshot.review)
         trace.record(trace.RELEASED, [(_unreviewed(name), UNREVIEWED) for name in owed])
@@ -473,7 +480,7 @@ def session_start(payload: dict) -> dict:
     """Delete the session files nobody has touched for a while, then answer with the primer."""
     state.prune()
     reports.announce(payload)
-    client_build.ensure_client(state.data_folder(), SOURCE)
+    client_build.ensure_client(runtime.folder(state.data_folder(), SOURCE.parent.parent), SOURCE)
     return primer.session_start(payload)
 
 

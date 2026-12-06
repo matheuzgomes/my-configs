@@ -102,12 +102,8 @@ def test_a_subagent_is_never_denied_and_nothing_is_kept(repository: Path, on: No
     assert record.turn_texts == {}
 
 
-@pytest.mark.parametrize("value", [None, "off"], ids=["unset", "off"])
-def test_with_the_switch_unset_or_off_nothing_is_judged(repository: Path, monkeypatch: pytest.MonkeyPatch, value: str | None):
-    if value is None:
-        monkeypatch.delenv(main_edits.SWITCH, raising=False)
-    else:
-        monkeypatch.setenv(main_edits.SWITCH, value)
+def test_with_the_switch_off_nothing_is_judged(repository: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(main_edits.SWITCH, "off")
     path = repository / "src" / "a.py"
     path.write_text(_lines("x", 30), encoding="utf-8")
     record = Session()
@@ -118,10 +114,15 @@ def test_with_the_switch_unset_or_off_nothing_is_judged(repository: Path, monkey
     assert record.turn_texts == {}
 
 
-def test_the_switch_is_read_from_the_environment_of_the_event(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("event_environment", "expected"),
+    [({}, True), ({"QUALITY_GATES_ORCHESTRATION": "on"}, True), ({"QUALITY_GATES_ORCHESTRATION": "off"}, False)],
+    ids=["unset", "on", "off"],
+)
+def test_the_switch_is_on_unless_the_event_environment_turns_it_off(monkeypatch: pytest.MonkeyPatch, event_environment: dict[str, str], *, expected: bool) -> None:
     monkeypatch.delenv(main_edits.SWITCH, raising=False)
-    with environment.use({"QUALITY_GATES_ORCHESTRATION": "on"}, "/"):
-        assert main_edits.enabled() is True
+    with environment.use(event_environment, "/"):
+        assert main_edits.enabled() is expected
 
 
 def test_begin_turn_forgets_the_lines_of_the_turn_that_ended(repository: Path, on: None):
