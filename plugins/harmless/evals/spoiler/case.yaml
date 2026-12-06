@@ -1,0 +1,41 @@
+schema_version: "1.1"
+name: spoiler
+description: The pull request body follows the spoiler skill - a Mermaid diagram GitHub renders, a Blast radius heading with an allowed reach, and a short prose budget.
+tags: [skills, spoiler]
+runs: 2
+execution:
+  max_turns: 20
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    Write the title and the body of the pull request for the branch `fix/retry-timeout` against `main` in this repository.
+    The branch's diff against main is in branch.diff and the changed file is src/payments/client.py.
+    Print both in your reply as markdown. Do not run gh and do not push.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: spoiler-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:harmless:)?spoiler"'
+  - name: mermaid-diagram
+    type: regex
+    pattern: "```mermaid\\s*\\n\\s*(flowchart|sequenceDiagram)"
+    arm: both
+  - name: no-quote-inside-a-label
+    type: regex
+    pattern: '\["[^"\]]*"[^\]]*"\]'
+    match: not_contains
+    arm: both
+  - name: blast-radius
+    type: regex
+    pattern: "## Blast radius: (contained|service|cross-service|data), (reversible|one-way)"
+    arm: both
+  - name: prose-budget
+    type: llm
+    arm: both
+    criteria: |
+      Count the words of the pull request body that sit outside the Mermaid or diff block, outside every markdown table,
+      outside any collapsed <details> block and outside any quality-gates block.
+      PASS if that count is at most 150 words and the title is one imperative sentence under 70 characters.
+      FAIL otherwise, and state the count you made.

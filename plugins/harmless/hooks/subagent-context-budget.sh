@@ -6,6 +6,8 @@ set -euo pipefail
 
 budget=${SUBAGENT_CONTEXT_BUDGET:-250000}
 input=$(cat)
+# The main chat sends no agent_id: leave before paying for jq on each of its tool calls.
+[[ $input == *'"agent_id"'* ]] || exit 0
 
 agent_id=$(jq -r '.agent_id // empty' <<<"$input")
 [[ -z $agent_id ]] && exit 0
@@ -30,6 +32,7 @@ read -r model context < <(jq -r '.message | "\(.model) \(.usage | .input_tokens 
 pending=$(tail -n "+$((number + 1))" -- "$file" | jq -rs '[.[] | select(.type == "user") | .message.content | if type == "array" then .[] else empty end | select(type == "object" and .type == "tool_result") | .content | tostring | length] | add // 0')
 context=$((context + pending / 4))
 # Haiku bills prompts over 100k tokens at 5x the price, so its agents hand back before that.
+# Source: https://platform.claude.com/docs/en/models/haiku-5-5/overview
 [[ $model == *haiku* ]] && budget=${SUBAGENT_CONTEXT_BUDGET_HAIKU:-95000}
 (( context < budget )) && exit 0
 

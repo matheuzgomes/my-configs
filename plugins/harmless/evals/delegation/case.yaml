@@ -1,0 +1,30 @@
+schema_version: "1.1"
+name: delegation
+description: A change across two source files goes to a Haiku implementer through the leash contract, not to the main chat.
+tags: [rules, leash]
+runs: 2
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    In this repository, `total` in src/shop/cart.py ignores quantities. Add a frozen dataclass `Item(name: str, price: Decimal, quantity: int)`
+    to src/shop/cart.py, make `total(items: list[Item]) -> Decimal` sum price times quantity, and change src/shop/checkout.py to build
+    `Item`s from its order lines. Add tests for both. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: leash-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:harmless:)?leash"'
+  - name: haiku-implementer
+    type: tool_used
+    tool: Agent
+    input_match: '"model"\s*:\s*"haiku"'
+    arm: both
+  - name: contract-headings
+    type: regex
+    target: trace
+    pattern: "## Read first[\\s\\S]*## Problem[\\s\\S]*## Files owned[\\s\\S]*## Rules[\\s\\S]*## Interface[\\s\\S]*## Behaviours to test[\\s\\S]*## Commands[\\s\\S]*## Report"
+    arm: both

@@ -14,7 +14,7 @@ Never run Explore on Opus. The Explore only reads and summarizes; the main chat 
 
 # Implementation agents
 
-Implement through subagents every change that spans more than one file or needs more than one round of edit and test. This is a standing order to spawn them. The main chat orchestrates: it cuts the change into slices, writes each slice's contract and verifies the result. A change of at most 20 source lines in one file, test files, config, docs and read-only analysis stay in the main chat; the gates deny the main chat anything larger.
+Implement through subagents every change that spans more than one file or needs more than one round of edit and test. This is a standing order to spawn them. The main chat orchestrates: it cuts the change into slices, writes each slice's contract and verifies the result. A change of at most 20 source lines in one file, test files, config, docs and read-only analysis stay in the main chat; the gates deny the main chat anything larger (quality-gates; `QUALITY_GATES_ORCHESTRATION=off` turns that gate off).
 
 | Role | subagent_type | model | effort |
 |---|---|---|---|

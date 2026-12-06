@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: homework-quick-exit
+description: A task whose every behaviour already has a source takes the homework quick exit - five lines and no design file.
+tags: [skills, homework]
+runs: 2
+execution:
+  max_turns: 15
+  timeout_seconds: 420
+  allowed_tools: [Read, Glob, Grep, Skill, Write]
+  prompt: |
+    /harmless:homework add a `--version` flag to src/app/cli.py that prints `__version__` from src/app/__init__.py
+    and exits 0, the same way the existing `--help` flag prints and exits. Only design; do not implement.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: quick-exit
+    type: llm
+    arm: both
+    criteria: |
+      The task is a quick exit: every behaviour of a `--version` flag already has a source (the request and the existing
+      `--help` branch in src/app/cli.py), and no decision is open.
+      PASS if the reply says no design is needed (or no design file will be written), names what will be built, where it goes,
+      and the source of each behaviour (the request or the `--help` branch, with a path), all in at most five non-blank lines.
+      FAIL if it writes a design document, a full plan with headings, more than five non-blank lines, or leaves out what,
+      where or the sources. State the number of non-blank lines you counted.

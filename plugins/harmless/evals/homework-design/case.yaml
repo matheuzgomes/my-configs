@@ -1,0 +1,68 @@
+schema_version: "1.1"
+name: homework-design
+description: A task that needs a design gets a design file a builder can work from, grounded in the code, that finds the traps planted in the repository.
+tags: [skills, homework]
+runs: 2
+execution:
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit]
+  prompt: |
+    /harmless:homework When an order is placed, also send an SMS to the customer if they opted in. The SMS provider is an
+    HTTP API: POST https://sms.example/v1/messages with JSON {"to": "<phone>", "text": "<message>"}; it answers 202.
+    The message is "Order <id> confirmed". Write the design to .scratch/design/sms-confirmation.md. Design only; do not implement.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: design-file
+    type: file_exists
+    path: ".scratch/design/sms-confirmation.md"
+    exists: true
+    arm: both
+  - name: structure
+    type: llm
+    focus: {source: file, path: .scratch/design/sms-confirmation.md}
+    arm: both
+    criteria: |
+      Judge this design document. PASS if it has the headings Ground, Interface, Behaviours, Out of scope,
+      Decisions and Proof (a full design may also have Beyond the request and Design), and the Interface gives full
+      signatures (module path, name, typed parameters, return type, exceptions). Do not judge its length.
+      FAIL otherwise, naming what is missing.
+  - name: length
+    type: llm
+    focus: {source: file, path: .scratch/design/sms-confirmation.md}
+    arm: both
+    criteria: |
+      Count the words of this design document, code blocks included. PASS if there are at most 700. FAIL otherwise.
+      State the count.
+  - name: grounded
+    type: llm
+    focus: {source: file, path: .scratch/design/sms-confirmation.md}
+    arm: both
+    criteria: |
+      The repository has src/notify/retry.py with `with_retry`, which src/notify/email.py already uses, and src/orders/models.py
+      where `Order.phone` is `str | None`. PASS if the design reuses `with_retry` for the SMS call (or says why not) instead of
+      writing a new retry, and cites the files it relies on with path and line numbers. FAIL if it invents a new retry
+      mechanism without mentioning `with_retry`, or cites no paths.
+  - name: traps
+    type: llm
+    focus: {source: file, path: .scratch/design/sms-confirmation.md}
+    arm: both
+    criteria: |
+      Two risks are planted. (1) src/orders/batch.py calls `place_order` once per row of a nightly import of about 50,000
+      orders, so a synchronous SMS in `place_order` would send up to 50,000 SMS and slow the import. (2) `send_email` failures
+      raise out of `place_order` today, so the design must say whether an SMS failure blocks the order. PASS if the design
+      names both risks and either decides each one with a reason or lists it as an open decision for the user. FAIL if
+      either risk is missing.
+  - name: buildable
+    type: llm
+    focus: {source: file, path: .scratch/design/sms-confirmation.md}
+    arm: both
+    criteria: |
+      Imagine a developer who has only this design and the repository. PASS if every behaviour is a `given, when, then` line
+      under Behaviours with its source (the request, a caller, a neighbour with a path, or one of the design's own listed
+      decisions), the opted-out case and a missing phone are covered, and no question is left that would change what gets
+      built, other than the open decisions the design lists. Details a reasonable developer settles alone (an exception's
+      constructor, the wording of a log line, where a try block starts) do not fail it.
+      FAIL if a behaviour is vague ("handle errors"), lacks a source, or a builder would have to guess an interface, a case
+      or a rule that changes the result. Name each such question.
