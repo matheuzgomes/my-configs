@@ -7,7 +7,7 @@ import sys
 MODELS = frozenset({"haiku", "sonnet"})
 EFFORTS = frozenset({"low", "medium", "high"})
 RULE = (
-    "Explore needs explicit model and effort (~/.claude/CLAUDE.md): haiku/low to locate, sonnet/medium to trace a "
+    "Explore needs explicit model and effort (harmless plugin, rules/agents.md): haiku/low to locate, sonnet/medium to trace a "
     "flow or gather conventions, sonnet/high when the conclusion decides a design. Never opus."
 )
 

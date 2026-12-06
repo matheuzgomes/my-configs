@@ -1,0 +1,36 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}\"/rules/*.md",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "SUBAGENT_CONTEXT_BUDGET=250000 SUBAGENT_CONTEXT_BUDGET_HAIKU=95000 bash \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-context-budget.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/explore-model-effort.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

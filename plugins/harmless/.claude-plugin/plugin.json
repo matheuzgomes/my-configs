@@ -1,0 +1,9 @@
+{
+  "name": "harmless",
+  "version": "0.1.0",
+  "description": "Agent workflow rules with the hooks that enforce them: Explore and implementer subagents on fixed models, a context budget per subagent, and the skills that design, slice, check and ship a change.",
+  "author": {
+    "name": "Matheus Marinho"
+  },
+  "license": "MIT"
+}

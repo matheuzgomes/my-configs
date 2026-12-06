@@ -91,17 +91,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "SUBAGENT_CONTEXT_BUDGET=250000 SUBAGENT_CONTEXT_BUDGET_HAIKU=95000 $HOME/.claude/hooks/subagent-context-budget.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$HOME/.claude/hooks/explore-model-effort.py",
-            "timeout": 10
+            "command": "$HOME/.local/lib/ai-memory/ai-memory --data-dir $HOME/.local/share/ai-memory hook --event pre-tool-use --agent claude-code --server-url http://127.0.0.1:49374"
           }
         ]
       }

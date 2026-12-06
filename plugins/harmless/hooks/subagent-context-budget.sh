@@ -19,14 +19,16 @@ else
 fi
 [[ -f $file ]] || exit 0
 
-reverse_lines() {
-  if command -v tac >/dev/null; then tac -- "$1"; else tail -r -- "$1"; fi
-}
-
-last=$(reverse_lines "$file" | grep -F '"cache_read_input_tokens"' | grep -m1 -vF '<synthetic>' || true)
-[[ -z $last ]] && exit 0
-read -r model context < <(jq -r '.message | "\(.model) \(.usage | .input_tokens + .cache_creation_input_tokens + .cache_read_input_tokens)"' <<<"$last")
+# The transcript does not hold the reply that makes this tool call yet, so the last usage
+# line is one reply behind: the next prompt is that reply's input plus its output plus the
+# tool results written after it (about 4 characters per token).
+found=$(grep -nF '"cache_read_input_tokens"' -- "$file" | grep -vF '<synthetic>' | tail -n 1 || true)
+[[ -z $found ]] && exit 0
+number=${found%%:*}
+read -r model context < <(jq -r '.message | "\(.model) \(.usage | .input_tokens + .cache_creation_input_tokens + .cache_read_input_tokens + .output_tokens)"' <<<"${found#*:}")
 [[ -z ${context:-} ]] && exit 0
+pending=$(tail -n "+$((number + 1))" -- "$file" | jq -rs '[.[] | select(.type == "user") | .message.content | if type == "array" then .[] else empty end | select(type == "object" and .type == "tool_result") | .content | tostring | length] | add // 0')
+context=$((context + pending / 4))
 # Haiku bills prompts over 100k tokens at 5x the price, so its agents hand back before that.
 [[ $model == *haiku* ]] && budget=${SUBAGENT_CONTEXT_BUDGET_HAIKU:-95000}
 (( context < budget )) && exit 0
