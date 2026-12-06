@@ -4,3 +4,6 @@ session.json
 .plugins.lock
 claude.private.json
 *.bak-*
+__pycache__/
+*.pyc
+.coverage
