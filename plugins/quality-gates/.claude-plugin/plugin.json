@@ -1,0 +1,9 @@
+{
+  "name": "quality-gates",
+  "version": "0.1.0",
+  "description": "Deterministic quality gates on the Python lines Claude changes: lint union, cognitive complexity ratchet, no comments or pragmas, pass-through functions, structural duplicates, and a guard that keeps gate config from loosening. Ships an on-demand design reviewer.",
+  "author": {
+    "name": "Matheus Marinho"
+  },
+  "license": "MIT"
+}

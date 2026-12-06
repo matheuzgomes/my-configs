@@ -1,0 +1,7 @@
+[tool.mutmut]
+source_paths = ["quality_gates/"]
+also_copy = ["hook.py", "scripts/", "config/", "bin/", "client/", "hooks/", "agents/", "skills/", "Makefile"]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "-m", "not e2e and not volume"]
+pytest_add_cli_args_test_selection = ["tests/"]
+on_dependency_change = "rerun"
+cache_invalidation_files = ["tests/memo.py", "tests/inprocess.py"]

@@ -1,0 +1,51 @@
+# Rules the gate applies to the lines Claude changes, in every repository.
+# A repository's own ruff config also runs; the gate reports the union, so this file never loosens it.
+# Only correctness, security and readability: formatting, naming and pyupgrade stay with each repository,
+# except UP012 and UP015: an argument equal to its default is a part no test can observe.
+# Limits come from the per-function distribution measured over a set of production Python repositories (p95 to p99).
+
+[lint]
+select = [
+  "F",
+  "B",
+  "S",
+  "SIM",
+  "RET",
+  "C4",
+  "PIE",
+  "DTZ",
+  "FBT",
+  "ARG",
+  "BLE",
+  "PLR0911",
+  "PLR0913",
+  "PLR0915",
+  "PLR2004",
+  "UP012",
+  "UP015",
+]
+ignore = ["S101", "S603", "S607"]
+
+[lint.pylint]
+max-args = 5
+max-returns = 6
+max-statements = 50
+
+[lint.flake8-bugbear]
+extend-immutable-calls = [
+  "fastapi.Body",
+  "fastapi.Depends",
+  "fastapi.File",
+  "fastapi.Form",
+  "fastapi.Header",
+  "fastapi.Path",
+  "fastapi.Query",
+  "fastapi.Security",
+]
+
+[lint.per-file-ignores]
+# Pytest fixtures are test arguments named for their side effect, so unused arguments are normal in tests.
+"**/tests/**" = ["S", "ARG", "PLR2004", "PLR0913"]
+"**/test_*.py" = ["S", "ARG", "PLR2004", "PLR0913"]
+"**/*_test.py" = ["S", "ARG", "PLR2004", "PLR0913"]
+"**/conftest.py" = ["S", "ARG", "PLR2004", "PLR0913"]

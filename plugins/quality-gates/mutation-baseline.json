@@ -1,0 +1,175 @@
+{
+  "modules": {
+    "quality_gates/baseline.py": {
+      "killed": 528,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/client_build.py": {
+      "killed": 72,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/cognitive.py": {
+      "killed": 119,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/comments.py": {
+      "killed": 163,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/config_files.py": {
+      "killed": 213,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/config_guard.py": {
+      "killed": 115,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/config_rules.py": {
+      "killed": 117,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/coverage_gate.py": {
+      "killed": 151,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/dryer_pairs.py": {
+      "killed": 485,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/duplicates.py": {
+      "killed": 271,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/environment.py": {
+      "killed": 27,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/file_gates.py": {
+      "killed": 33,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/hooks.py": {
+      "killed": 1104,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/integrity.py": {
+      "killed": 564,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/layers.py": {
+      "killed": 167,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/lint.py": {
+      "killed": 158,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/main_edits.py": {
+      "killed": 145,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/moves.py": {
+      "killed": 79,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/passthrough.py": {
+      "killed": 299,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/primer.py": {
+      "killed": 29,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/repo.py": {
+      "killed": 84,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/reports.py": {
+      "killed": 237,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/review_gate.py": {
+      "killed": 239,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/running.py": {
+      "killed": 17,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/server.py": {
+      "killed": 175,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/shell.py": {
+      "killed": 130,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/source.py": {
+      "killed": 148,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/state.py": {
+      "killed": 136,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/stop_policy.py": {
+      "killed": 379,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/suite.py": {
+      "killed": 1202,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/tools.py": {
+      "killed": 264,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/trace.py": {
+      "killed": 356,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/violation.py": {
+      "killed": 8,
+      "missed": 0,
+      "score": 100.0
+    },
+    "quality_gates/working_run.py": {
+      "killed": 179,
+      "missed": 0,
+      "score": 100.0
+    }
+  },
+  "total": 100.0
+}

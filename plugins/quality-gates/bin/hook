@@ -1,0 +1,7 @@
+#!/bin/sh
+event="$1"
+root="${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/..}"
+if [ -n "${CLAUDE_PLUGIN_DATA:-}" ] && [ -x "$CLAUDE_PLUGIN_DATA/qg-client" ]; then
+  exec "$CLAUDE_PLUGIN_DATA/qg-client" "$CLAUDE_PLUGIN_DATA/qg.sock" "$event" -- uv run -q --no-project --python '>=3.14' "$root/hook.py" "$event"
+fi
+exec uv run -q --no-project --python '>=3.14' "$root/hook.py" "$event"

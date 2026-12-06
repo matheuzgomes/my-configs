@@ -1,0 +1,8 @@
+__pycache__/
+.hypothesis/
+.ruff_cache/
+.complexipy_cache/
+.pytest_cache/
+target/
+.metrics/
+mutants/
