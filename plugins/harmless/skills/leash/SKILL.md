@@ -12,6 +12,7 @@ A slice is what one implementer finishes inside 95k tokens of context; the margi
 - A change that fits one slice stays one slice: every extra slice reads the repository again.
 - Slices with disjoint files start in the same message. A slice that calls another slice's code starts after it, unless the contract fixes every name they share.
 - When an approved design file exists (see `harmless:homework`), cut from it: copy its Interface entries into the contracts as written, and give every one of its behaviours to exactly one slice.
+- When the cut gives three or more slices and no approved design exists, say so to the user in one line before spawning: the change could be designed first with `/harmless:homework`. Then spawn as planned; only the user starts that skill.
 
 # Contract
 
