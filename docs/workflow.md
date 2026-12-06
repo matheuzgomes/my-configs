@@ -95,8 +95,9 @@ O fluxo acima é o que as skills pedem; os hooks garantem a parte que não pode 
 | Chamada de Explore | harmless | Negada sem `model` e `effort`, ou com Opus. |
 | Cada ferramenta de um subagente | harmless | Negada quando o contexto passa de 95 mil tokens no Haiku ou 250 mil nos outros modelos. |
 | Cada edição de Python | quality-gates | Lint, tipos e complexidade nas linhas mudadas; a edição bloqueia até ser corrigida. |
-| Fim do turno | quality-gates | Os testes que rodaram precisam continuar verdes, as linhas novas precisam de cobertura e a revisão de design precisa estar feita, com triagem, em no máximo duas rodadas. |
+| Fim do turno | quality-gates | Os testes que rodaram precisam continuar verdes, as linhas novas precisam de cobertura e a revisão de design precisa estar feita, com triagem, em no máximo duas rodadas. Um achado liberável sem a linha de justificativa bloqueia duas paradas e então passa, registrado como sem justificativa no PR. Um subagente responde só pelas falhas nos arquivos que ele editou. Arquivos que o git ignora não são julgados. |
 | `gh pr create` | quality-gates | Negado enquanto o corpo não mostrar o que os gates deixaram passar. |
+| `gh pr create`, `gh pr edit` | harmless | Negado enquanto a sessão não tiver chamado a skill `spoiler`. |
 
 ## Resumo das skills
 
