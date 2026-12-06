@@ -1,12 +1,10 @@
 # Como os plugins rodam na sua máquina
 
-Este documento mostra o que acontece entre o Claude Code e os dois plugins durante uma sessão: quem é chamado, por onde a mensagem passa, o que fica rodando e onde ficam os arquivos.
-
 ## Visão geral
 
-O Claude Code chama um comando de hook a cada evento (antes de uma ferramenta, depois dela, no fim do turno). Ele manda o evento em JSON pelo stdin e lê a resposta, também em JSON, do stdout.
+O Claude Code chama um comando de hook a cada evento: antes de uma ferramenta, depois dela e no fim do turno. Ele manda o evento em JSON pelo stdin e lê a resposta, também em JSON, do stdout.
 
-- O **harmless** responde com scripts curtos: um `cat` das regras no início da sessão, um script Python que confere chamadas de Explore e um script bash que confere o contexto dos subagentes.
+- O **harmless** responde com scripts curtos: um `cat` das regras no início da sessão, um script Python que confere chamadas de Explore, outro que confere `gh pr create` e `gh pr edit`, e um script bash que confere o contexto dos subagentes.
 - O **quality-gates** responde com código Python. Subir o Python e importar os módulos a cada evento custa centenas de milissegundos, então o plugin mantém um servidor residente. Os hooks falam com ele por um socket Unix, através de um cliente em C.
 
 ## O caminho de um evento do quality-gates
@@ -74,7 +72,7 @@ sequenceDiagram
 
 ## A pasta de dados
 
-O Claude Code dá ao plugin a pasta `CLAUDE_PLUGIN_DATA`, aqui `~/.claude/plugins/data/quality-gates-skills-dir/`, porque o bootstrap carrega o plugin como `quality-gates@skills-dir`.
+O Claude Code dá ao plugin a pasta `CLAUDE_PLUGIN_DATA`, com o nome `<plugin>-<marketplace>`. O bootstrap carrega o plugin como `quality-gates@skills-dir`, então a pasta é `~/.claude/plugins/data/quality-gates-skills-dir/`.
 
 | Caminho | Conteúdo |
 |---|---|
@@ -95,18 +93,20 @@ Arquivos de `sessions/`, `traces/` e `reports/` com mais de 14 dias são apagado
 
 ## Variáveis de ambiente
 
-| Variável | Padrão | Com `off` |
-|---|---|---|
-| `QUALITY_GATES_ORCHESTRATION` | ligado | A main chat edita sem o limite de 20 linhas por turno. |
-| `QUALITY_GATES_REVIEW` | ligado | A parada não exige a revisão de design. |
-| `QUALITY_GATES_SERVER` | ligado | O `hook.py` não sobe o servidor e cada evento roda pelo `uv run`. |
+As três variáveis do quality-gates começam ligadas. Para desligar uma, defina a variável como `off` no `env` do settings ou no shell que abre o Claude Code.
+
+| Variável | Com `off` |
+|---|---|
+| `QUALITY_GATES_ORCHESTRATION` | O chat principal edita Python sem o limite de 20 linhas por arquivo e por turno. |
+| `QUALITY_GATES_REVIEW` | A parada do turno não exige a revisão de design. |
+| `QUALITY_GATES_SERVER` | O `hook.py` não sobe o servidor, e cada evento roda `uv run hook.py`. |
 
 ## Os hooks do harmless
 
 - **`SessionStart`:** `cat "${CLAUDE_PLUGIN_ROOT}"/rules/*.md`. O Claude Code injeta o stdout de um hook de `SessionStart` como contexto, então as regras chegam ao modelo no começo de toda sessão, inclusive depois de um compact.
 - **`PreToolUse` de `Agent`:** `explore-model-effort.py` nega uma chamada de Explore sem `model` e `effort` explícitos, ou com Opus.
 - **`PreToolUse` de `Bash`:** `spoiler-before-pr.py` nega `gh pr create` e `gh pr edit` enquanto o transcript da sessão, ou do subagente, não tiver uma chamada da skill `harmless:spoiler`. Sem transcript legível, o comando passa.
-- **`PreToolUse` de toda ferramenta:** `subagent-context-budget.sh` soma o contexto do subagente a partir do transcript dele (o uso da última resposta mais os resultados de ferramenta depois dela, a 4 caracteres por token). Quando a soma chega ao orçamento, a ferramenta é negada: 95k tokens no Haiku, 250k nos outros modelos. Chamadas da main chat, que não têm `agent_id`, saem antes de abrir o `jq`.
+- **`PreToolUse` de toda ferramenta:** `subagent-context-budget.sh` soma o contexto do subagente a partir do transcript dele (o uso da última resposta mais os resultados de ferramenta depois dela, a 4 caracteres por token). Quando a soma chega ao orçamento, a ferramenta é negada: 95k tokens no Haiku, 250k nos outros modelos. Chamadas do chat principal, que não têm `agent_id`, saem antes de abrir o `jq`.
 
 ## Como investigar
 

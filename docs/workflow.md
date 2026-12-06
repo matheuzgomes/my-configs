@@ -1,6 +1,6 @@
-# Fluxo de desenvolvimento proposto
+# Fluxo de desenvolvimento
 
-Este documento mostra em que ordem as skills do harmless entram numa tarefa, quem decide em cada passo e o que os gates do quality-gates conferem pelo caminho. O fluxo muda conforme o ponto de partida: você já sabe o que quer, ainda não sabe pedir direito, algo quebrou ou um erro do agente se repetiu.
+A ordem das skills do harmless numa tarefa depende do ponto de partida: você já sabe o que quer, ainda não sabe pedir direito, algo quebrou ou um erro do agente se repetiu. Em cada caminho, você decide em pontos fixos, e os gates do quality-gates conferem o código pelo caminho.
 
 ## Visão geral
 
@@ -26,18 +26,18 @@ flowchart TD
     pr -.->|Erro repetido na revisão| gr
 ```
 
-Quem chama cada skill:
+Cada skill tem quem a chama:
 - **Só você**, digitando o comando: `/harmless:sharpen`, `/harmless:homework`, `/harmless:autopsy` e `/harmless:grudge`. Elas têm `disable-model-invocation: true`, então o agente nunca entra nelas por conta própria.
-- **O agente**, sozinho, quando chega a hora: `leash` antes de chamar um implementador, `receipts` quando a última fatia responde e `spoiler` ao criar ou editar um PR. A regra de `rules/agents.md` manda chamar as duas primeiras, e o gate de 20 linhas do quality-gates aponta o `leash` quando nega uma edição grande.
+- **O agente**, sozinho, quando chega a hora: `leash` antes de chamar um implementador, `receipts` quando a última fatia responde e `spoiler` ao criar ou editar um PR. A regra de `rules/agents.md` manda chamar o `leash` e o `receipts`. O gate de 20 linhas do quality-gates aponta o `leash` quando nega uma edição grande. O hook `spoiler-before-pr.py` nega `gh pr create` e `gh pr edit` até o `spoiler` ser chamado.
 
 Os passos em que você decide estão marcados nas setas: aprovar o design, escolher a solução da autopsy e mandar abrir o PR. Commit e push também só acontecem com uma ordem sua, uma por vez.
 
 ## Quando você já sabe o que quer
 
-**homework → leash → implementadores → receipts → spoiler**
+A ordem é `homework`, `leash`, implementadores, `receipts` e `spoiler`.
 
 1. **`/harmless:homework <tarefa>`** desenha a mudança antes de qualquer código.
-   - **Saída rápida.** Se cada comportamento pedido já tem fonte (o próprio pedido, um chamador, o código vizinho) e nenhuma decisão está em aberto, ela responde em cinco linhas e não cria arquivo. Daí se vai direto para a implementação.
+   - **Saída rápida.** Se cada comportamento pedido já tem fonte, seja o próprio pedido, um chamador ou o código vizinho, e nenhuma decisão está em aberto, ela responde em cinco linhas e não cria arquivo. A tarefa segue direto para a implementação.
    - **Design curto.** Para uma mudança dentro de um módulo, sem nome público novo: Ground, Interface, Behaviours e Out of scope, um terço de página.
    - **Design completo.** Para o resto: todas as seções, até 900 palavras, em `.scratch/design/<tópico>.md`.
    - **Teste do construtor.** Um Haiku novo lê só o design e lista as perguntas que precisaria fazer para construir aquilo. O design é corrigido até zerar as perguntas, em no máximo três rodadas.
@@ -50,23 +50,23 @@ Os passos em que você decide estão marcados nas setas: aprovar o design, escol
    - Chama um revisor novo, Sonnet com esforço baixo. Com o quality-gates instalado, o revisor é o `design-reviewer`.
    - Faz a triagem: um achado é aceito quando traz uma sequência concreta que termina num resultado errado, no código que a mudança escreveu. Todo achado recebe veredito, aceito ou rejeitado, com o motivo.
    - Os gaps e os achados aceitos voltam ao implementador como linhas de contrato. Se ele já passou de 80 mil tokens, vão para um implementador novo.
-5. **`harmless:spoiler`** escreve o título e o corpo do PR a partir do diff, do design e das medições que foram feitas de verdade: diagrama, evidência, o que revisar primeiro e o raio de impacto. A prosa fica em até 150 palavras. O PR é criado só quando você manda.
+5. **`harmless:spoiler`** escreve o título e o corpo do PR a partir do diff, do design e das medições que foram feitas de verdade: diagrama, evidência, o que revisar primeiro e o raio de impacto. A prosa fica em até 150 palavras num PR com menos de 200 linhas mudadas, e em até 300 acima disso. O PR é criado só quando você manda.
 
 ## Quando você ainda não sabe pedir direito
 
-**sharpen → homework → …**
+A ordem é `sharpen`, depois o caminho acima a partir do `homework`.
 
 **`/harmless:sharpen <pedido>`** aprofunda o pedido sem alargá-lo:
-- o que um profissional de ponta faria e o pedido não pede;
-- de que material bruto ele partiria;
-- que métodos e ferramentas usaria;
-- o que, além de nós dois, mostraria que o resultado está certo.
+- o que um profissional de ponta faria e o pedido não pede
+- de que material bruto ele partiria
+- que métodos e ferramentas usaria
+- o que, além de você e do agente, mostraria que o resultado está certo
 
 Depois ela reescreve o pedido para exigir isso tudo, incluindo um protótipo para cada escolha que um experimento consegue decidir. As escolhas de produto ou de preferência ficam para você. O pedido reescrito é o que entra no `homework`.
 
 ## Quando algo quebrou ou ficou lento
 
-**autopsy → você escolhe → homework → …**
+A ordem é `autopsy`, a sua escolha da solução e depois o caminho a partir do `homework`.
 
 **`/harmless:autopsy <sintoma, trace ou alerta>`** investiga a partir da evidência bruta: logs, traces, métricas e o código no ponto da falha. Ela grava tudo em `.scratch/incident/<tópico>.md`. Em produção, só leitura: um comando que ela não pode rodar entra no arquivo para você rodar. Ela entrega causas e soluções ordenadas e para. A solução que você escolher vira a tarefa do `homework`.
 
@@ -82,22 +82,25 @@ Depois ela reescreve o pedido para exigir isso tudo, incluindo um protótipo par
 
 Nem toda tarefa passa pelo fluxo inteiro.
 - **Até 20 linhas de código Python num só arquivo por turno, ou só testes, config e docs:** o chat principal faz direto, sem leash nem implementador.
-- **Acima disso:** o gate `QUALITY_GATES_ORCHESTRATION` nega a edição e manda o caminho do leash.
+- **Acima disso:** o gate de 20 linhas do quality-gates nega a edição e aponta o `leash`. A variável `QUALITY_GATES_ORCHESTRATION=off` desliga esse gate.
 - **Saída rápida do homework:** pula o design, mas a mudança ainda respeita o limite de 20 linhas.
 
 ## O que os gates fazem pelo caminho
 
-O fluxo acima é o que as skills pedem; os hooks garantem a parte que não pode depender de memória. O detalhe de como eles rodam está em [runtime.md](runtime.md).
+As skills pedem o fluxo acima. Os hooks garantem a parte que não pode depender da memória do agente. O detalhe de como eles rodam está em [runtime.md](runtime.md).
 
 | Momento | Quem confere | O que acontece |
 |---|---|---|
 | Início da sessão | harmless | As regras de `rules/` entram no contexto. |
 | Chamada de Explore | harmless | Negada sem `model` e `effort`, ou com Opus. |
 | Cada ferramenta de um subagente | harmless | Negada quando o contexto passa de 95 mil tokens no Haiku ou 250 mil nos outros modelos. |
-| Cada edição de Python | quality-gates | Lint, tipos e complexidade nas linhas mudadas; a edição bloqueia até ser corrigida. |
-| Fim do turno | quality-gates | Os testes que rodaram precisam continuar verdes, as linhas novas precisam de cobertura e a revisão de design precisa estar feita, com triagem, em no máximo duas rodadas. Um achado liberável sem a linha de justificativa bloqueia duas paradas e então passa, registrado como sem justificativa no PR. Um subagente responde só pelas falhas nos arquivos que ele editou. Arquivos que o git ignora não são julgados. |
+| Cada edição de Python | quality-gates | Lint, tipos e complexidade nas linhas mudadas. A edição bloqueia até ser corrigida. |
+| Fim do turno | quality-gates | Os testes que rodaram precisam continuar verdes, e as linhas novas precisam de cobertura. |
+| Fim do turno do chat principal | quality-gates | A revisão de design precisa estar feita, com triagem, em no máximo duas rodadas. |
 | `gh pr create` | quality-gates | Negado enquanto o corpo não mostrar o que os gates deixaram passar. |
-| `gh pr create`, `gh pr edit` | harmless | Negado enquanto a sessão não tiver chamado a skill `spoiler`. |
+| `gh pr create` e `gh pr edit` | harmless | Negados enquanto a sessão não tiver chamado a skill `spoiler`. |
+
+Na parada, um achado liberável sai de duas formas. Com a linha `caminho: regra: motivo` no fim da resposta, ele passa na parada seguinte. Sem essa linha, ele bloqueia duas paradas e passa com o motivo "released after two blocks without a justification line". Nos dois casos, o PR mostra o achado e o motivo. Um subagente responde só pelas falhas nos arquivos que ele editou, e arquivos que o git ignora não são julgados.
 
 ## Resumo das skills
 
