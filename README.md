@@ -9,10 +9,11 @@ my-configs/
 ├── nvim/             → ~/.config/nvim/
 ├── herdr/            → ~/.config/herdr/
 ├── tmux/             → ~/.tmux.conf (legado)
-├── claude/           → ~/.claude/ (CLAUDE.md, hooks, skill sharpen)
+├── claude/           → ~/.claude/ (CLAUDE.md)
 ├── agents/           → ~/.agents/ (.skill-lock.json)
 ├── ai-memory/        → ~/.config/systemd/user/ (Linux)
 ├── claude-settings/  settings.base.json, merge-settings.sh, restore-skills.sh (não é pacote stow)
+├── plugins/          harmless e quality-gates → ~/.claude/skills/<nome> (symlink da pasta, não é pacote stow)
 ├── bootstrap.sh
 └── README.md
 ```
@@ -56,9 +57,11 @@ cd ~/my-configs && stow <nome>
 
 O `bootstrap.sh` pergunta se deve configurar o Claude Code (ai-memory e `~/.claude`). O que é versionado:
 
-- `claude/.claude/`: `CLAUDE.md`, os hooks (`explore-model-effort.py`, `subagent-context-budget.sh`) e a skill `sharpen`.
+- `claude/.claude/`: `CLAUDE.md` com as preferências pessoais.
+- `plugins/harmless/`: plugin com as regras de subagentes e de trabalho (`rules/`, injetadas no início de cada sessão), os hooks que as aplicam (`explore-model-effort.py`, `subagent-context-budget.sh`) e as skills `autopsy`, `grudge`, `homework`, `leash`, `receipts`, `sharpen` e `spoiler`, chamadas como `harmless:<skill>`. O bootstrap liga a pasta em `~/.claude/skills/harmless` e o Claude Code a carrega como `harmless@skills-dir`.
 - `claude-settings/settings.base.json`: configurações base, com `$HOME` no lugar do caminho da máquina e sem `autoMode`.
 - `ai-memory/`: drop-in `restart.conf` do serviço ai-memory (só Linux).
+- `plugins/quality-gates/`: plugin de hooks que barra Python fora do padrão nas linhas alteradas (ruff, complexidade cognitiva, comentários, duplicatas, integridade de testes, nenhuma falha nova de teste e revisão de design no stop). O que os gates deixam passar fica num rastro por repositório, e o `gh pr create` só passa com esse bloco no corpo do PR. O bootstrap liga a pasta inteira em `~/.claude/skills/quality-gates`, e o Claude Code a carrega como `quality-gates@skills-dir`, direto do repo: editar aqui vale na próxima sessão. Para desligar, `"quality-gates@skills-dir": false` no settings (global ou do projeto); `QUALITY_GATES_REVIEW=off` desliga só a revisão de design.
 
 Os hooks funcionam no Linux e no macOS.
 
@@ -98,7 +101,7 @@ Limite: o lock tem um `lastSelectedAgents` global, mas não guarda os agentes de
 
 Depois de uma restauração, `git status` mostra o lock alterado (o CLI reescreve `installedAt` e `updatedAt`); faça commit ou `git checkout` nele. Uma skill que não existe mais na fonte aparece como falha no fim.
 
-Fora do lock: as `ai-memory-*` (vêm do `ai-memory setup`) e a `sharpen` (pacote `claude`).
+Fora do lock: as `ai-memory-*` (vêm do `ai-memory setup`) e as skills do plugin `harmless`.
 
 Se `XDG_STATE_HOME` estiver definido, o CLI usa `$XDG_STATE_HOME/skills/.skill-lock.json` e não lê o symlink.
 

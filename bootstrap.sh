@@ -111,6 +111,17 @@ if [[ "$answer_claude" != "n" ]] && [[ "$answer_claude" != "N" ]]; then
     exit 1
   fi
   echo "   ✓ claude"
+  # Plugins: link da pasta inteira (fora do stow), para arquivo novo entrar sem re-stow.
+  # O Claude Code carrega como plugin (<nome>@skills-dir) a pasta de ~/.claude/skills com .claude-plugin/.
+  for plugin in harmless quality-gates; do
+    link="$HOME/.claude/skills/$plugin"
+    if [[ -e "$link" && ! -L "$link" ]]; then
+      echo "   ✗ $link já existe e não é symlink; remova e rode de novo." >&2
+      exit 1
+    fi
+    ln -sfn "$PWD/plugins/$plugin" "$link"
+    echo "   ✓ $plugin"
+  done
   if ! stow --no-folding agents; then
     echo "   ✗ stow agents falhou: ~/.agents/.skill-lock.json já existe como arquivo. Veja \"Migração\" no README (stow --adopt)." >&2
     exit 1
