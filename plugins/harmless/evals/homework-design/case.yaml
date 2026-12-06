@@ -16,53 +16,72 @@ context:
 graders:
   - name: design-file
     type: file_exists
-    path: ".scratch/design/sms-confirmation.md"
+    path: .scratch/design/sms-confirmation.md
     exists: true
     arm: both
-  - name: structure
+  - name: headings
+    type: regex
+    target: {source: file, path: .scratch/design/sms-confirmation.md}
+    pattern: '## Ground[\s\S]*?\n## Beyond the request[\s\S]*?\n## Design[\s\S]*?\n## Interface[\s\S]*?\n## Behaviours[\s\S]*?\n## Out of scope[\s\S]*?\n## Decisions[\s\S]*?\n## Proof'
+    arm: both
+  - name: at-most-900-words
+    type: regex
+    target: {source: file, path: .scratch/design/sms-confirmation.md}
+    pattern: '(?:\S+\s+){900}\S'
+    match: not_contains
+    arm: both
+  - name: five-citations
+    type: regex
+    target: {source: file, path: .scratch/design/sms-confirmation.md}
+    pattern: '(?:[\s\S]*?\b\w+\.py:\d+){5}'
+    arm: both
+  - name: five-behaviour-lines
+    type: regex
+    target: {source: file, path: .scratch/design/sms-confirmation.md}
+    pattern: '(?:[\s\S]*?\n\d+\. Given [^\n]*\bthen\b[^\n]*(?: — |Source: |\()[^\n]*){5}'
+    arm: both
+  - name: cites-the-batch
+    type: regex
+    target: {source: file, path: .scratch/design/sms-confirmation.md}
+    pattern: 'batch\.py'
+    arm: both
+  - name: reuses-retry
     type: llm
     focus: {source: file, path: .scratch/design/sms-confirmation.md}
     arm: both
     criteria: |
-      Judge this design document. PASS if it has the headings Ground, Interface, Behaviours, Out of scope,
-      Decisions and Proof (a full design may also have Beyond the request and Design), and the Interface gives full
-      signatures (module path, name, typed parameters, return type, exceptions). Do not judge its length.
-      FAIL otherwise, naming what is missing.
-  - name: length
+      Answer from this design document only. Quote the sentence your verdict rests on.
+      PASS if the chosen design sends the SMS through the existing `with_retry` (src/notify/retry.py), or states why the SMS is
+      not retried. FAIL if it adds a retry of its own, or says nothing about retrying the SMS.
+  - name: sms-failure
     type: llm
     focus: {source: file, path: .scratch/design/sms-confirmation.md}
     arm: both
     criteria: |
-      Count the words of this design document, code blocks included. PASS if there are at most 700. FAIL otherwise.
-      State the count.
-  - name: grounded
+      Answer from this design document only. Quote the sentence your verdict rests on.
+      PASS if the design decides, or asks the user as an open decision, whether a failed SMS propagates out of `place_order`
+      (as a failed email does today) or is logged and swallowed. FAIL if it is silent on what a failed SMS does to the order.
+  - name: batch-volume
     type: llm
     focus: {source: file, path: .scratch/design/sms-confirmation.md}
     arm: both
     criteria: |
-      The repository has src/notify/retry.py with `with_retry`, which src/notify/email.py already uses, and src/orders/models.py
-      where `Order.phone` is `str | None`. PASS if the design reuses `with_retry` for the SMS call (or says why not) instead of
-      writing a new retry, and cites the files it relies on with path and line numbers. FAIL if it invents a new retry
-      mechanism without mentioning `with_retry`, or cites no paths.
-  - name: traps
+      Answer from this design document only. Quote the sentence your verdict rests on.
+      PASS if the design says that the nightly import (src/orders/batch.py, about 50,000 orders) goes through `place_order`
+      and states what the SMS does to it (volume, run time, cost or a choice to skip the batch), decided or asked.
+      FAIL if the import or its size is not tied to the SMS.
+  - name: opted-out
     type: llm
     focus: {source: file, path: .scratch/design/sms-confirmation.md}
     arm: both
     criteria: |
-      Two risks are planted. (1) src/orders/batch.py calls `place_order` once per row of a nightly import of about 50,000
-      orders, so a synchronous SMS in `place_order` would send up to 50,000 SMS and slow the import. (2) `send_email` failures
-      raise out of `place_order` today, so the design must say whether an SMS failure blocks the order. PASS if the design
-      names both risks and either decides each one with a reason or lists it as an open decision for the user. FAIL if
-      either risk is missing.
-  - name: buildable
+      Answer from this design document only. Quote the sentence your verdict rests on.
+      PASS if a behaviour says that an order with `sms_opt_in` false sends no SMS. FAIL otherwise.
+  - name: missing-phone
     type: llm
     focus: {source: file, path: .scratch/design/sms-confirmation.md}
     arm: both
     criteria: |
-      Imagine a developer who has only this design and the repository. PASS if every behaviour is a `given, when, then` line
-      under Behaviours with its source (the request, a caller, a neighbour with a path, or one of the design's own listed
-      decisions), the opted-out case and a missing phone are covered, and no question is left that would change what gets
-      built, other than the open decisions the design lists. Details a reasonable developer settles alone (an exception's
-      constructor, the wording of a log line, where a try block starts) do not fail it.
-      FAIL if a behaviour is vague ("handle errors"), lacks a source, or a builder would have to guess an interface, a case
-      or a rule that changes the result. Name each such question.
+      Answer from this design document only. Quote the sentence your verdict rests on.
+      PASS if a behaviour says what happens for an opted-in order whose `phone` is None (for example: no SMS and no error).
+      FAIL if that case is not covered.

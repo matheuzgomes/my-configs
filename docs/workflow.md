@@ -39,7 +39,7 @@ Os passos em que você decide estão marcados nas setas: aprovar o design, escol
 1. **`/harmless:homework <tarefa>`** desenha a mudança antes de qualquer código.
    - **Saída rápida.** Se cada comportamento pedido já tem fonte (o próprio pedido, um chamador, o código vizinho) e nenhuma decisão está em aberto, ela responde em cinco linhas e não cria arquivo. Daí se vai direto para a implementação.
    - **Design curto.** Para uma mudança dentro de um módulo, sem nome público novo: Ground, Interface, Behaviours e Out of scope, um terço de página.
-   - **Design completo.** Para o resto: todas as seções, até 700 palavras, em `.scratch/design/<tópico>.md`.
+   - **Design completo.** Para o resto: todas as seções, até 900 palavras, em `.scratch/design/<tópico>.md`.
    - **Teste do construtor.** Um Haiku novo lê só o design e lista as perguntas que precisaria fazer para construir aquilo. O design é corrigido até zerar as perguntas, em no máximo três rodadas.
    - **Página para você.** Ela gera um HTML ao lado do design, com o antes e o depois, o diagrama, as decisões e os riscos, e abre no navegador.
    - Ela para e espera a sua aprovação. Nada é construído antes disso.
