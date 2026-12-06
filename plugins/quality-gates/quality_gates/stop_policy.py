@@ -1,6 +1,6 @@
 """When a stop blocks, when it asks for a justification, and when it lets the violations through.
 
-Each violation has its own budget: a releasable one blocks BLOCKS stops and is then released, a hard one blocks HARD_BLOCKS stops and is then left open. A stop blocks while any violation is inside its budget.
+Each violation has its own budget: a releasable one blocks BLOCKS stops and is then released, a releasable one whose reply gives no justifying line blocks UNANSWERED_BLOCKS stops and is then released, a hard one blocks HARD_BLOCKS stops and is then left open. A stop blocks while any violation is inside its budget.
 """
 
 import contextlib
@@ -21,6 +21,8 @@ from quality_gates.violation import Violation
 
 BLOCKS = 1
 HARD_BLOCKS = 3
+UNANSWERED_BLOCKS = 2
+UNANSWERED = "released after two blocks without a justification line"
 BLOCK_BYTES = 64 * 1024
 
 
@@ -57,16 +59,21 @@ def _verdict(seen: dict[str, int], blocking: tuple[str, ...], released: tuple[st
     return Verdict.RELEASE if released else Verdict.OPEN
 
 
+def _releasable_budget(key: str, unjustified: Collection[str]) -> int:
+    """The stops a releasable key blocks: UNANSWERED_BLOCKS when its reply gives no justifying line, else BLOCKS."""
+    return UNANSWERED_BLOCKS if key in unjustified else BLOCKS
+
+
 def decide(record: dict, keys: list[str], hard: Collection[str] = (), unjustified: Collection[str] = ()) -> Decision:
     """Each violation key has its own budget: a releasable key blocks BLOCKS stops and is then released; a hard key blocks HARD_BLOCKS stops and is then left open.
 
     `seen` counts, per key, the stops at which the key was present; a key absent at a stop is dropped from the record, so a key that comes back starts again.
     A stop blocks while any key is inside its budget, and the decision lists only those keys as blocking.
-    A releasable key in `unjustified` is not released, because the reply gives it no justifying line: it keeps blocking.
+    A releasable key in `unjustified` has no justifying line in the reply: it blocks UNANSWERED_BLOCKS stops and is then released.
     """
     previous = record.get("seen", {})
     seen = {key: previous.get(key, 0) + 1 for key in sorted(set(keys))}
-    released = tuple(key for key, count in seen.items() if key not in hard and key not in unjustified and count > BLOCKS)
+    released = tuple(key for key, count in seen.items() if key not in hard and count > _releasable_budget(key, unjustified))
     left_open = tuple(key for key, count in seen.items() if key in hard and count > HARD_BLOCKS)
     blocking = tuple(key for key in seen if key not in released and key not in left_open)
     return Decision(_verdict(seen, blocking, released, hard, unjustified), {"seen": seen}, blocking, released, left_open)

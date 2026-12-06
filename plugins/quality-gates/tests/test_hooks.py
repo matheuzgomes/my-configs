@@ -85,6 +85,14 @@ def test_a_file_outside_a_repository_is_not_gated(tmp_path: Path):
     assert stop() is None
 
 
+def test_an_ignored_python_file_is_neither_checked_nor_remembered(repository: Path, plugin_data: Path):
+    (repository / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    path = repository / "scratch" / "m.py"
+    path.parent.mkdir()
+    assert edit(path, CLEAN, COMMENTED) is None
+    assert not (plugin_data / "sessions" / "s1.json").exists()
+
+
 def test_an_edit_without_the_original_rebuilds_it_from_the_patch(repository: Path):
     path = repository / "src" / "m.py"
     after = COMMENTED + "\n\nVALUE = 1\n"

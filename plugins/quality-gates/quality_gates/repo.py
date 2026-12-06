@@ -61,6 +61,22 @@ def python_files(top: Path) -> list[str]:
     return sorted({name for name in listed.stdout.split("\0") if name}) if listed.returncode == 0 else []
 
 
+def ignored(path: Path) -> bool:
+    """Whether git ignores the file; False when it sits outside a repository or git cannot tell."""
+    top = containing(path.parent)
+    if top is None:
+        return False
+    try:
+        checked = subprocess.run(
+            ["git", "-C", str(top), "check-ignore", "-q", "--", str(path)],
+            capture_output=True,
+            env=environment.snapshot(),
+        )
+    except OSError:
+        return False
+    return checked.returncode == 0
+
+
 def head_text(path: Path) -> str:
     """The file as the repository's HEAD has it, or empty text."""
     top = root(path)

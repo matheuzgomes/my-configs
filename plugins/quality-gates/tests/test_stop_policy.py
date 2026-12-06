@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gates.stop_policy import HARD_BLOCKS, Decision, Verdict, decide, justification, left_open, reason
+from quality_gates.stop_policy import HARD_BLOCKS, UNANSWERED_BLOCKS, Decision, Verdict, decide, justification, left_open, reason
 from quality_gates.violation import Violation
 
 
@@ -14,11 +14,11 @@ def green_claim_reply(claim: str) -> str:
     return f"- {claim}: tests-green: why"
 
 
-def run(stops: list[list[str]], hard: tuple[str, ...] = ()) -> list[Decision]:
+def run(stops: list[list[str]], hard: tuple[str, ...] = (), unjustified: tuple[str, ...] = ()) -> list[Decision]:
     record: dict = {}
-    decisions = []
+    decisions: list[Decision] = []
     for keys in stops:
-        decision = decide(record, keys, hard)
+        decision = decide(record, keys, hard, unjustified)
         decisions.append(decision)
         record = decision.record
     return decisions
@@ -30,6 +30,14 @@ def test_a_releasable_key_blocks_once_then_is_released_at_the_second_stop():
     assert decisions[0].blocking == ("soft-key",)
     assert decisions[1].released == ("soft-key",)
     assert decisions[1].blocking == ()
+
+
+def test_an_unjustified_releasable_key_blocks_its_unanswered_budget_then_is_released_at_the_third_stop():
+    decisions = run([["soft-key"]] * (UNANSWERED_BLOCKS + 1), unjustified=("soft-key",))
+    assert [decision.verdict for decision in decisions] == [Verdict.JUSTIFY] * UNANSWERED_BLOCKS + [Verdict.RELEASE]
+    assert all(decision.blocking == ("soft-key",) for decision in decisions[:UNANSWERED_BLOCKS])
+    assert decisions[UNANSWERED_BLOCKS].released == ("soft-key",)
+    assert decisions[UNANSWERED_BLOCKS].blocking == ()
 
 
 def test_a_second_key_blocks_on_its_own_while_the_first_is_released_at_the_same_stop():

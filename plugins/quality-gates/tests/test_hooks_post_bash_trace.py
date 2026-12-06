@@ -4,12 +4,12 @@ from pathlib import Path
 import pytest
 
 from quality_gates import hooks, reports, trace
-from quality_gates.hooks import UNRECOGNIZED
 from tests.support import hook
 from tests.test_hooks import CLEAN, edit, stop
 from tests.test_hooks_tool_events import MODULE, VIOLATING
 
 PULL_REQUEST_OUTPUT = "https://github.com/acme/app/pull/7\n"
+USAGE_ERROR = "ERROR: usage: pytest [options] [file_or_dir]\npytest: error: unrecognized arguments: --cov --cov-report=json:out.json\n"
 
 
 def _commit(repository: Path) -> None:
@@ -49,7 +49,22 @@ def test_pull_request_binds_the_owed_entries_of_the_repository_it_names(
 
 
 def test_unrecognized_coverage_option_marks_the_session_without_an_id(repository: Path) -> None:
-    payload = _create_payload("pytest --cov", UNRECOGNIZED, None)
+    payload = _create_payload("pytest --cov", USAGE_ERROR, None)
     del payload["session_id"]
     hook("post-bash", payload)
     assert reports.coverage_off_path("").exists()
+
+
+@pytest.mark.parametrize(
+    ("output", "marked"),
+    [
+        ("__main__.py: error: unrecognized arguments: -q --cov --cov-branch\n", True),
+        ('quality_gates/hooks.py:22:UNRECOGNIZED = "unrecognized arguments: --cov"\n', False),
+        ('tests/test_x.py:112:    stderr = "pytest: error: unrecognized arguments: --cov"\n', False),
+        ("pytest: error: unrecognized arguments: --verbose-extra\n", False),
+    ],
+)
+def test_only_pytest_own_usage_error_about_cov_turns_coverage_off(repository: Path, output: str, *, marked: bool) -> None:
+    payload = _create_payload("pytest -q", output, str(repository))
+    hook("post-bash", payload)
+    assert reports.coverage_off_path(payload["session_id"]).exists() is marked

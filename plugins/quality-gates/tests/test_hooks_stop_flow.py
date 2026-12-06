@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from quality_gates import hooks, review_gate, state, trace
-from quality_gates.stop_policy import Decision, Verdict
+from quality_gates.stop_policy import UNANSWERED, Decision, Verdict
 from quality_gates.violation import Violation
 from tests import test_valve
 from tests.support import hook
@@ -72,6 +72,15 @@ def test_run_gives_the_event_its_budget_then_clears_it(monkeypatch: pytest.Monke
     hooks.run("user-prompt", {"session_id": "s1"})
     assert 4 < left[0] <= 5
     assert hooks.tools._DEADLINE.get() is None
+
+
+def test_a_violation_the_reply_never_justifies_is_released_at_the_third_stop(repository: Path, plugin_data: Path) -> None:
+    edit(repository / "src" / "m.py", CLEAN, "def total(values):\n    # add them up\n    return sum(values)\n")
+    answers: list[dict | None] = [stop() for _ in range(3)]
+    assert [answer["decision"] for answer in answers[:2] if answer] == ["block", "block"]
+    assert "decision" not in (answers[2] or {})
+    logged = [json.loads(line) for line in (plugin_data / "released.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(entry["rule"], entry["justification"]) for entry in logged] == [("no-comments", UNANSWERED)]
 
 
 def test_run_does_not_note_a_subagent_for_a_stop_event(monkeypatch: pytest.MonkeyPatch) -> None:

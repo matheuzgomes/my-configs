@@ -43,7 +43,6 @@ NOT_RERUN = "{name} failed earlier in this session and the last run did not run 
 LEFT_OUT = "{name} failed earlier in this session and the repository's own test configuration leaves it out of a run: make it pass where it can run, or say in the reply why it cannot run here"
 REMOVED = "{name} failed earlier in this session and is gone now: restore it, or say in the reply why what it checked no longer exists"
 SKIPPED = "{name} failed earlier in this session and the last run skipped it: make it run and pass, or say in the reply why it cannot run here"
-UNVERIFIED = "tests that failed earlier in this session were not run again, and the gate could not check them against the base: run them again"
 UNRUN = "the last run ran no test of this file, which you changed: run it"
 INTERNAL = "the last test run hit a pytest internal error: read its output, fix what broke the run, and run the tests again"
 INTERNAL_CASE = "pytest::internal"
@@ -52,7 +51,7 @@ MORE = "and {count} more tests fail or were not run"
 
 @dataclass(frozen=True, slots=True)
 class _Check:
-    """What the owed check knows: the session, its last Python change, the changed files, the report judged, the files the gate ran itself, and the files pytest deselects."""
+    """What the owed check knows: the session, its last Python change, the changed files, the report judged, the files the gate ran itself, the files pytest deselects, and the files the agent edited (None for the main thread)."""
 
     record: Session
     last: int
@@ -60,6 +59,7 @@ class _Check:
     report: reports.Report
     ran: frozenset[str] = frozenset()
     deselected: frozenset[str] = frozenset()
+    own: frozenset[str] | None = None
 
     @property
     def failed(self) -> frozenset[str]:
@@ -128,17 +128,18 @@ def owed(record: Session, agent: str, changed: list[Path], session_id: str = "")
     return [
         found
         for top in _test_roots(changed)
-        for found in _owed_in(record, _last_change(record, agent, top), [path for path in changed if repo.root(path) == top], top, session_id)
+        for found in _owed_in(record, agent, [path for path in changed if repo.root(path) == top], top, session_id)
     ]
 
 
-def _owed_in(record: Session, last: int, changed: list[Path], top: Path, session_id: str) -> list[Violation]:
+def _owed_in(record: Session, agent: str, changed: list[Path], top: Path, session_id: str) -> list[Violation]:
     """The violations of one repository, judged against its own last test run."""
+    last = _last_change(record, agent, top)
     run = last_run(record, top)
     if run["at"] > last and "failed" not in run:
         return _unfailed(run, [top], last)
     report = _judged(run, last, session_id, _run_key_of(record, top))
-    check = _Check(record, last, changed, report or _EMPTY)
+    check = _Check(record, last, changed, report or _EMPTY, own=_own_of(record, agent))
     names = {top: baseline.known(top)}
     if report is not None and not _gaps(check, names):
         return _finish(check, names, _found(check, names))
@@ -366,16 +367,17 @@ def _repository(check: _Check, top: Path, names: frozenset[str]) -> list[Violati
     if failing or earlier:
         old = baseline.old_failures(top, {*failing, *earlier}, check.record.originals, check.record.base.setdefault(str(top), {}), check.record.base_unable)
         if old is None:
-            return _unverifiable(check, top, failing)
+            return _unverifiable(check, top, failing, earlier)
         found = _new_failures(check, top, failing, old) + _not_rerun(check, top, earlier, old)
     found += _unrun(check, top, names)
     return _capped(top, found)
 
 
-def _unverifiable(check: _Check, top: Path, failing: dict[str, str]) -> list[Violation]:
+def _unverifiable(check: _Check, top: Path, failing: dict[str, str], earlier: dict[str, str]) -> list[Violation]:
+    """The answer when the base cannot run: the failing cases owe a passing run; without them, each earlier failure owes its own per-case violation, keeping its hard rule."""
     if failing:
         return [Violation(str(top), 1, RULE, FAILING, f"change {check.last}")]
-    return [Violation(str(top), 1, RULE, UNVERIFIED, f"change {check.last}")]
+    return _not_rerun(check, top, earlier, set())
 
 
 def _located(names: frozenset[str], cases: Iterable[str]) -> dict[str, str]:
@@ -390,7 +392,17 @@ def _failed_before(record: Session, top: Path) -> list[str]:
 def _earlier(check: _Check, top: Path, names: frozenset[str]) -> dict[str, str]:
     settled = check.report.passed | check.failed
     settled |= {f"{_classname(case)}::{_function(case)}" for case in settled if _name(case) != _function(case)}
-    return {case: file for case, file in _located(names, _failed_before(check.record, top)).items() if case not in settled}
+    return {case: file for case, file in _located(names, _failed_before(check.record, top)).items() if case not in settled and _owned(check, top, file)}
+
+
+def _owned(check: _Check, top: Path, name: str) -> bool:
+    """Whether the file is one the checked agent edited, or any file for the main thread."""
+    return check.own is None or str(top / name) in check.own
+
+
+def _own_of(record: Session, agent: str) -> frozenset[str] | None:
+    """The files the agent edited; None for the main thread, which answers for every file."""
+    return None if agent == MAIN else frozenset(record.files_of(agent))
 
 
 def _orphaned(failed: frozenset[str], every: list[frozenset[str]]) -> bool:

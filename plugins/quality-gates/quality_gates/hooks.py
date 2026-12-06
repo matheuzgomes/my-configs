@@ -3,6 +3,7 @@
 import functools
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import NamedTuple
 
@@ -19,7 +20,7 @@ NEVER_RELEASED = frozenset({*suite.HARD, review_gate.REVIEW_RULE})
 KEY_SEPARATOR = "\x1f"
 SOURCE = Path(__file__).resolve().parent.parent / "client" / "qg-client.c"
 NOTED = "small coverage gap, noted without a block"
-UNRECOGNIZED = "unrecognized arguments: --cov"
+UNRECOGNIZED = re.compile(r"^(?:\S+: )?error: unrecognized arguments: (?:\S+ +)*?--cov", re.MULTILINE)
 COVERAGE_OFF = "quality-gates asked pytest for a coverage report and this pytest has no pytest-cov. That option is off for the rest of the session: run the command again."
 UNREVIEWED = "changed after the session's last allowed design review; no review covers it"
 BUDGETS = {
@@ -78,15 +79,15 @@ def user_prompt(payload: dict) -> None:
 def post_edit(payload: dict) -> dict | None:
     """Block with the violations the edit left in the lines the session changed in the file.
 
-    Only Python files inside a git repository are gated; scratch files elsewhere are neither checked nor
-    remembered, so the stop and the design review ignore them too.
+    Only Python files inside a git repository and not ignored by git are gated; scratch files elsewhere, or ignored by
+    the repository, are neither checked nor remembered, so the stop and the design review ignore them too.
     """
     response = payload.get("tool_response") or {}
     raw = response.get("filePath") or payload.get("tool_input", {}).get("file_path")
     if not raw:
         return None
     path = Path(raw)
-    if path.suffix != PYTHON_SUFFIX or not repo.in_repository(path):
+    if path.suffix != PYTHON_SUFFIX or not repo.in_repository(path) or repo.ignored(path):
         return None
     current = repo.text(path)
     if current is None:
@@ -160,7 +161,7 @@ def post_bash(payload: dict) -> dict | None:
         released = set(record.released)
         touched = _repositories(record)
     trace.published(command, cwd, _stdout(payload), touched)
-    if UNRECOGNIZED in suite.output(payload):
+    if UNRECOGNIZED.search(suite.output(payload)):
         reports.coverage_off(payload.get("session_id", ""))
         return _answer_to(payload, COVERAGE_OFF)
     return _shell_answer(payload, over, _fresh(changes, released))
@@ -313,8 +314,8 @@ def _decide(run: _Run, snapshot: state.Session, found: _Found, kept: set[str], j
 
 
 def _let_through(decision: stop_policy.Decision, soft: list[Violation], justified: dict[str, str]) -> list[tuple[Violation, str]]:
-    """The releasable violations this stop released, each with its justification; a hard rule is never let through, whoever owes it."""
-    return [(violation, justified[violation.key]) for violation in soft if violation.key in decision.released and violation.rule not in NEVER_RELEASED]
+    """The releasable violations this stop released, each with its why: the reply's justification, or UNANSWERED; a hard rule is never let through, whoever owes it."""
+    return [(violation, justified.get(violation.key, stop_policy.UNANSWERED)) for violation in soft if violation.key in decision.released and violation.rule not in NEVER_RELEASED]
 
 
 def _release(decision: stop_policy.Decision, soft: list[Violation], justified: dict[str, str], payload: dict) -> str | None:

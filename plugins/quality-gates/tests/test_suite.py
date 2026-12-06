@@ -473,16 +473,57 @@ def test_a_head_function_the_session_deleted_after_it_failed_owes_a_removal(proj
     ]
 
 
-def test_an_earlier_failure_that_passes_now_while_the_base_cannot_run_is_unverified(project: Path):
+def test_an_earlier_failure_the_last_run_did_not_run_is_owed_on_its_case_and_keeps_its_key_while_the_base_cannot_run(project: Path):
     record = Session()
     calc = _edit(record, project, "calc.py", BROKEN_ADD)
     _pytest_run(record, project, "tests/test_calc.py")
     shutil.rmtree(project / ".venv")
     _write(project, {"tests/test_other.py": OTHER})
     _pytest_run(record, project, "tests/test_other.py")
-    assert _owed(record, MAIN, [calc]) == [
-        Violation(str(project), 1, suite.RULE, suite.UNVERIFIED, "change 1"),
+    first = _owed(record, MAIN, [calc])
+    _edit(record, project, "tests/test_extra.py", OTHER)
+    _pytest_run(record, project, "tests/test_other.py")
+    assert first == _owed(record, MAIN, [calc]) == [
+        Violation(str(project / "tests" / "test_calc.py"), 1, suite.NOT_RUN_RULE, suite.NOT_RERUN.format(name="test_add"), CASE),
     ]
+
+
+def test_an_earlier_failure_beside_a_failing_last_run_while_the_base_cannot_run_owes_the_failing_run(project: Path):
+    record = Session()
+    calc = _edit(record, project, "calc.py", BROKEN_ADD)
+    _pytest_run(record, project, "tests/test_calc.py")
+    shutil.rmtree(project / ".venv")
+    _write(project, {"tests/test_other.py": FAILING})
+    _pytest_run(record, project, "tests/test_other.py")
+    assert _owed(record, MAIN, [calc]) == [
+        Violation(str(project), 1, suite.RULE, suite.FAILING, "change 1"),
+    ]
+
+
+def _agent_edit(record: Session, repository: Path, name: str, text: str, agent: str) -> Path:
+    path = _edit(record, repository, name, text)
+    record.remember(str(path), record.originals[str(path)], agent)
+    record.changed_by(agent, [str(repo.root(path))])
+    return path
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "charged"),
+    [
+        pytest.param("calc.py", ADD, False, id="test_a_subagent_is_not_charged_with_an_earlier_failure_in_a_file_it_did_not_edit"),
+        pytest.param("tests/test_calc.py", PASSING, True, id="test_a_subagent_is_charged_with_an_earlier_failure_in_a_file_it_edited"),
+    ],
+)
+def test_a_subagent_is_charged_only_for_the_earlier_failures_in_its_own_files(project: Path, *, name: str, text: str, charged: bool):
+    record = Session()
+    _edit(record, project, "calc.py", BROKEN_ADD)
+    _pytest_run(record, project, "tests/test_calc.py")
+    shutil.rmtree(project / ".venv")
+    _agent_edit(record, project, name, text, "a1")
+    _write(project, {"tests/test_other.py": OTHER})
+    _pytest_run(record, project, "tests/test_other.py")
+    expected = [Violation(str(project / "tests" / "test_calc.py"), 1, suite.NOT_RUN_RULE, suite.NOT_RERUN.format(name="test_add"), CASE)] if charged else []
+    assert _owed(record, "a1", [project / name]) == expected
 
 
 def test_a_report_removed_after_the_run_owes_a_run_again(project: Path):

@@ -37,6 +37,27 @@ def test_git_runs_with_the_event_environment(monkeypatch: pytest.MonkeyPatch, mo
     assert seen["env"] == {"K": "v"}
 
 
+@pytest.fixture
+def git_root(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    (root / "scratch").mkdir(parents=True)
+    (root / "src").mkdir()
+    (root / "scratch" / "probe.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "src" / "m.py").write_text("x = 1\n", encoding="utf-8")
+    (root / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+    return root
+
+
+@pytest.mark.parametrize(("name", "expected"), [("scratch/probe.py", True), ("src/m.py", False)])
+def test_git_ignores_only_the_files_its_rules_match(git_root: Path, name: str, *, expected: bool) -> None:
+    assert repo.ignored(git_root / name) is expected
+
+
+def test_a_file_outside_every_repository_is_not_ignored(git_root: Path) -> None:
+    assert repo.ignored(git_root.parent / "loose.py") is False
+
+
 READ_TEXT = (
     "import sys\n"
     "from pathlib import Path\n"
