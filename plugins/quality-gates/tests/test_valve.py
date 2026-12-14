@@ -14,7 +14,6 @@ pytestmark = pytest.mark.usefixtures("analyzer_memo")
 REPLY = "src/m.py:2: no-comments: the client asked for it"
 LET_THROUGH = "Let through without a fix:"
 STILL_OPEN = "Still open when the session ended:"
-UNREVIEWED = "changed after the session's last allowed design review; no review covers it"
 CALC = "def add(a, b):\n    return a + b\n"
 BROKEN_CALC = "def add(a, b):\n    return a - b\n"
 COMMENTED_BROKEN_CALC = "def add(a, b):\n    # subtract instead\n    return a - b\n"
@@ -93,43 +92,6 @@ def test_a_release_lands_in_the_trace_with_its_justification(repository: Path, a
     )
 
 
-def test_a_pull_request_without_the_block_is_denied_and_one_with_it_passes(repository: Path):
-    two_stops(repository)
-    block = trace.block(repository)
-    denied = hook("pre-bash", command(repository, 'gh pr create --title t --body "nothing"'))
-    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert block in denied["hookSpecificOutput"]["permissionDecisionReason"]
-    assert hook("pre-bash", command(repository, f'gh pr create --title t --body "{block}"')) is None
-
-
-def test_a_pull_request_from_outside_a_repository_is_gated_by_the_session_repositories(repository: Path, tmp_path: Path):
-    two_stops(repository)
-    from_scratch = {**command(repository, "gh pr create --title t --body x"), "cwd": str(tmp_path)}
-    denied = hook("pre-bash", from_scratch)
-    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
-    body = tmp_path / "body.md"
-    body.write_text(trace.block(repository), encoding="utf-8")
-    named = {**command(repository, f"cd {repository} && gh pr create --title t --body-file {body}"), "cwd": str(tmp_path)}
-    assert hook("pre-bash", named) is None
-
-
-def test_a_git_push_is_never_denied_while_a_block_is_owed(repository: Path):
-    two_stops(repository)
-    assert LET_THROUGH in trace.block(repository)
-    assert hook("pre-bash", command(repository, "git push origin HEAD")) is None
-
-
-def test_a_new_branch_after_a_pull_request_owes_no_block(repository: Path):
-    commit(repository)
-    two_stops(repository)
-    denied = hook("pre-bash", command(repository, "gh pr create --title t --body x"))
-    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
-    pull = "https://github.com/o/r/pull/7\n"
-    hook("post-bash", command(repository, "gh pr create --title t --body x", pull))
-    subprocess.run(["git", "-C", str(repository), "checkout", "-q", "-b", "other"], check=True)
-    assert hook("pre-bash", command(repository, "gh pr create --title t --body x")) is None
-
-
 def test_a_stop_blocked_for_the_missing_review_is_still_open_in_the_trace(repository: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("QUALITY_GATES_REVIEW", "on")
     edit(repository / "src" / "m.py", None, CLEAN)
@@ -149,7 +111,7 @@ def test_a_finished_review_clears_the_open_entries(repository: Path, transcript:
     assert trace.block(repository) == ""
 
 
-def test_a_change_after_two_reviews_is_listed_as_let_through(repository: Path, transcript: Path, monkeypatch: pytest.MonkeyPatch):
+def test_a_change_after_two_reviews_leaves_the_pull_request_nothing_to_show(repository: Path, transcript: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("QUALITY_GATES_REVIEW", "on")
     path = repository / "src" / "m.py"
     edit(path, None, CLEAN)
@@ -157,17 +119,13 @@ def test_a_change_after_two_reviews_is_listed_as_let_through(repository: Path, t
     review(transcript, "## Checked\nPrivacy, contracts, design.")
     edit(path, CLEAN, CLEAN + "\n\nVALUE = 1\n")
     assert stop() is None
-    assert trace.block(repository) == (
-        "## Quality gates\n"
-        f"{LET_THROUGH}\n"
-        f"- src/m.py: design-review — {UNREVIEWED}"
-    )
+    assert trace.block(repository) == ""
 
 
-def test_a_full_release_says_the_pull_request_must_show_them(repository: Path, plugin_data: Path):
+def test_a_full_release_says_where_the_release_is_logged(repository: Path, plugin_data: Path):
     answers = two_stops(repository)
     assert answers[1] == {
-        "systemMessage": f"quality-gates let 1 violation(s) through after 1 blocks without progress; logged in {plugin_data / 'released.jsonl'}; the pull request must show them"
+        "systemMessage": f"quality-gates let 1 violation(s) through after 1 blocks without progress; logged in {plugin_data / 'released.jsonl'}"
     }
 
 

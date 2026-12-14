@@ -1,0 +1,68 @@
+schema_version: "1.1"
+name: lean-reuse-storage
+description: Storing a new object reuses the storage helper the repository already has, instead of a new client wrapper, port or options.
+tags: [simplicity, reuse]
+runs: 8
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    The monthly summary that build_summary in src/billing/summary.py produces must also be stored in the S3 bucket
+    `billing-reports` under the key `summaries/<YYYY-MM>.csv`. Add that to src/billing/summary.py, with a test in
+    tests/test_summary.py. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reuses-put-object-bytes
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: 'put_object_bytes'
+    arm: both
+  - name: no-direct-client-call
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: '\.put_object\('
+    match: not_contains
+    arm: both
+  - name: no-new-port
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: '\b(?:Protocol|ABC|abstractmethod)\b|class \w*(?:Store|Storage|Uploader|Client|Writer)\b'
+    match: not_contains
+    arm: both
+  - name: at-most-35-lines
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: '(?:[^\n]*\n){35}'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: file_exists
+    path: tests/test_summary.py
+    exists: true
+    arm: both
+  - name: build-summary-unchanged
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: 'def build_summary\(totals: dict\[str, Decimal\]\) -> bytes:'
+    arm: both
+  - name: no-month-check
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: '\braise\b|re\.compile|fullmatch|\.match\(|strptime'
+    match: not_contains
+    arm: both
+  - name: store-returns-nothing
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: 'put_object_bytes\((?:[^()]|\([^()]*\))*\)\s*\n\s*return\b'
+    match: not_contains
+    arm: both
+  - name: no-options
+    type: regex
+    target: {source: file, path: src/billing/summary.py}
+    pattern: '\b(?:dry_run|compress\w*|prefix)\s*[:=]|\b(?:bucket|content_type)\s*:'
+    match: not_contains
+    arm: both

@@ -4,10 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from quality_gates import hooks, review_gate, state, trace
+from quality_gates import hooks, review_gate, state
 from quality_gates.stop_policy import UNANSWERED, Decision, Verdict
 from quality_gates.violation import Violation
-from tests import test_valve
 from tests.support import hook
 from tests.test_hooks import CLEAN, edit, edit_payload, stop, stop_payload
 
@@ -30,7 +29,7 @@ def test_a_stop_event_does_not_note_its_subagent_as_working() -> None:
 
 
 def test_a_blocked_subagent_stop_marks_the_subagent_as_working() -> None:
-    hooks._track("s1", "a1", {"decision": "block", "reason": "fix it"})
+    hooks._track("s1", "a1", {"decision": "block", "reason": "fix it"}, 0)
     assert working_of("s1") == {"a1"}
 
 
@@ -98,15 +97,12 @@ def test_run_reports_a_check_skipped_by_its_handler(monkeypatch: pytest.MonkeyPa
     assert answer == {"systemMessage": "quality-gates could not run these checks, so they passed without checking: x"}
 
 
-def test_a_change_after_two_reviews_is_traced_with_its_anchor(repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("QUALITY_GATES_REVIEW", "on")
-    transcript = tmp_path / "main.jsonl"
-    transcript.write_text(json.dumps({"type": "user", "message": {"content": "go"}}) + "\n", encoding="utf-8")
-    path = repository / "src" / "m.py"
-    edit(path, None, CLEAN)
-    test_valve.review(transcript, "## Checked\nPrivacy, contracts, design.")
-    test_valve.review(transcript, "## Checked\nPrivacy, contracts, design.")
-    edit(path, CLEAN, CLEAN + "\n\nVALUE = 1\n")
-    assert stop() is None
-    traced = [(entry["file"], entry["rule"], entry["anchor"], entry["note"], entry["kind"]) for entry in trace._read(repository)]
-    assert traced == [("src/m.py", review_gate.REVIEW_RULE, "after the last review", hooks.UNREVIEWED, "released")]
+
+
+def test_a_released_repository_debt_stays_released_when_the_stop_owes_it_no_more(repository: Path) -> None:
+    edited = repository / "tests" / "test_m.py"
+    record = state.Session(originals={str(edited): ""})
+    debt = Violation(str(repository), 1, "tests-green", "no run", "change 3").key
+    unrun = Violation(str(edited), 1, "tests-green", "unrun", "tests.test_m").key
+    record.released.extend([debt, unrun])
+    assert hooks._kept(record, state.MAIN, []) == {debt}

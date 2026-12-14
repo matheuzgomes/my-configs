@@ -106,7 +106,7 @@ As três variáveis do quality-gates começam ligadas. Para desligar uma, defina
 - **`SessionStart`:** `cat "${CLAUDE_PLUGIN_ROOT}"/rules/*.md`. O Claude Code injeta o stdout de um hook de `SessionStart` como contexto, então as regras chegam ao modelo no começo de toda sessão, inclusive depois de um compact.
 - **`PreToolUse` de `Agent`:** `explore-model-effort.py` nega uma chamada de Explore sem `model` e `effort` explícitos, ou com Opus.
 - **`PreToolUse` de `Bash`:** `spoiler-before-pr.py` nega `gh pr create` e `gh pr edit` enquanto o transcript da sessão, ou do subagente, não tiver uma chamada da skill `harmless:spoiler`. Sem transcript legível, o comando passa.
-- **`PreToolUse` de toda ferramenta:** `subagent-context-budget.sh` soma o contexto do subagente a partir do transcript dele (o uso da última resposta mais os resultados de ferramenta depois dela, a 4 caracteres por token). Quando a soma chega ao orçamento, a ferramenta é negada: 95k tokens no Haiku, 250k nos outros modelos. Chamadas do chat principal, que não têm `agent_id`, saem antes de abrir o `jq`.
+- **`PreToolUse` de toda ferramenta:** `subagent-context-budget.py` soma o contexto do subagente a partir do transcript dele, lido do fim para o começo (o uso da última resposta mais os resultados de ferramenta depois dela, a 4 caracteres por token). Uma linha que o Claude Code ainda está escrevendo é pulada. A partir de quatro quintos do orçamento, o hook avisa o subagente para terminar o arquivo atual e devolver a fatia. Quando a soma chega ao orçamento, a ferramenta é negada: 95k tokens no Haiku, 250k nos outros modelos. Chamadas do chat principal, que não têm `agent_id`, saem antes de ler o JSON.
 
 ## Como investigar
 

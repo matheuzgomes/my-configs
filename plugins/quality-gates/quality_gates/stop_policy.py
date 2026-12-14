@@ -23,6 +23,7 @@ BLOCKS = 1
 HARD_BLOCKS = 3
 UNANSWERED_BLOCKS = 2
 UNANSWERED = "released after two blocks without a justification line"
+INTERNAL_TOOL = "SubagentHandback"
 BLOCK_BYTES = 64 * 1024
 
 
@@ -81,7 +82,7 @@ def decide(record: dict, keys: list[str], hard: Collection[str] = (), unjustifie
 
 def left_open(count: int) -> str:
     """The message when a stop ends with hard violations still open."""
-    return f"quality-gates left {count} violation(s) open after {HARD_BLOCKS} blocks without progress; the pull request must show them"
+    return f"quality-gates left {count} violation(s) open after {HARD_BLOCKS} blocks without progress"
 
 
 def reason(verdict: Verdict, listing: str, never: Sequence[str] = ()) -> str:
@@ -89,8 +90,9 @@ def reason(verdict: Verdict, listing: str, never: Sequence[str] = ()) -> str:
     head = "quality-gates blocked this stop:"
     if verdict == Verdict.JUSTIFY:
         tail = (
-            "Fix each one. If one cannot be fixed, end your reply with one line per violation, "
-            "`path: rule: why it stays`; the next stop lets it through and the pull request will show that line."
+            "Fix each one. When the task is done and one still cannot be fixed, end your reply with one line per violation, "
+            "`path: rule: why it stays`; the next stop lets it through. "
+            "While the task still has steps left, keep working: the next stop asks again."
         )
     else:
         tail = "Resolve each one before you finish."
@@ -185,14 +187,14 @@ def _entry(violation: Violation, why: str, moment: str, session_id: str) -> dict
 
 
 def justification(reply: str, violation: Violation) -> str | None:
-    """The why of the last reply line shaped `path: rule: why` that names the violation's file, rule and line, or None when no line does.
+    """The why of the last reply line shaped `path: rule: why` that names the violation's file, rule and line, or None when no line does; a why that names the hand-back tool is no reason at all.
 
     A claim without a line names line 1 only, where file-level violations sit. `start-end` is inclusive and `start` alone names that one line.
     """
     found: str | None = None
     for line in reply.splitlines():
         claim = CLAIM.match(line.strip())
-        if claim is not None and _covers(claim, violation):
+        if claim is not None and _covers(claim, violation) and INTERNAL_TOOL not in claim["why"]:
             found = claim["why"].strip()
     return found
 

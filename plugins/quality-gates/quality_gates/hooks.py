@@ -1,15 +1,36 @@
 """The hook handlers: around an edit, around a shell command, and when an agent stops."""
 
-import functools
 import hashlib
 import json
 import re
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import NamedTuple
 
-from collections.abc import Callable, Iterable
-
-from quality_gates import client_build, config_guard, coverage_gate, file_gates, lint, main_edits, moves, primer, repo, reports, review_gate, running, runtime, shell, source, state, stop_policy, suite, tools, trace, working_run
+from quality_gates import (
+    client_build,
+    config_guard,
+    coverage_gate,
+    file_gates,
+    lint,
+    main_edits,
+    moves,
+    primer,
+    repo,
+    reports,
+    review_gate,
+    running,
+    runtime,
+    shared_checkout,
+    shell,
+    source,
+    state,
+    stop_policy,
+    suite,
+    tools,
+    trace,
+    working_run,
+)
 from quality_gates.duplicates import duplicates
 from quality_gates.stop_policy import Verdict
 from quality_gates.violation import Violation, render_all
@@ -19,10 +40,20 @@ FAILURE_EVENT = "PostToolUseFailure"
 NEVER_RELEASED = frozenset({*suite.HARD, review_gate.REVIEW_RULE})
 KEY_SEPARATOR = "\x1f"
 SOURCE = Path(__file__).resolve().parent.parent / "client" / "qg-client.c"
+REVIEW_NEXT = "Once these pass, the stop asks for a design review."
 NOTED = "small coverage gap, noted without a block"
+BUDGET_REACHED = "Context budget reached ("
 UNRECOGNIZED = re.compile(r"^(?:\S+: )?error: unrecognized arguments: (?:\S+ +)*?--cov", re.MULTILINE)
+COMMIT = re.compile(
+    r"(?:^|[;&|({]|\$\(|\b(?:then|do|else)\b)[ \t]*(?:(?:\w+=\S*|env|sudo)[ \t]+)*git"
+    r"(?:\s+(?:-[Cc]|--git-dir|--work-tree|--namespace)\s+\S+|\s+-\S+)*\s+commit(?![-\w])",
+    re.MULTILINE,
+)
+REVIEW_BEFORE_COMMIT = (
+    "quality-gates: these changes owe a design review. Run the design-reviewer agent "
+    "(quality-gates:design-reviewer) and triage its findings before you commit."
+)
 COVERAGE_OFF = "quality-gates asked pytest for a coverage report and this pytest has no pytest-cov. That option is off for the rest of the session: run the command again."
-UNREVIEWED = "changed after the session's last allowed design review; no review covers it"
 BUDGETS = {
     "pre-edit": 10,
     "post-edit": 40,
@@ -37,7 +68,7 @@ BUDGETS = {
 
 
 def pre_edit(payload: dict) -> dict | None:
-    """Deny an edit that loosens gate config or is the main chat's second source file of the turn; ask about one the guard cannot judge."""
+    """Deny an edit that loosens gate config, is the main chat's second source file of the turn, or is a session's first edit in a checkout another active session changes; ask about one the guard cannot judge."""
     tool_input = payload.get("tool_input", {})
     raw = tool_input.get("file_path")
     if not raw:
@@ -48,8 +79,16 @@ def pre_edit(payload: dict) -> dict | None:
     ruling = config_guard.review(path, current, proposed) if proposed is not None else None
     if ruling is not None:
         return _permission(ruling.permission.value, ruling.reason)
-    denied = _second_source(payload, path, proposed)
+    denied = _shared_checkout(payload, path) or _second_source(payload, path, proposed)
     return None if denied is None else _permission("deny", denied)
+
+
+def _shared_checkout(payload: dict, path: Path) -> str | None:
+    if not shared_checkout.enabled():
+        return None
+    session_id = payload.get("session_id", "")
+    with state.session(session_id) as record:
+        return shared_checkout.review(record, session_id, path, payload.get("agent_id") or state.MAIN)
 
 
 def _second_source(payload: dict, path: Path, proposed: str | None) -> str | None:
@@ -82,7 +121,20 @@ def post_edit(payload: dict) -> dict | None:
     Only Python files inside a git repository and not ignored by git are gated; scratch files elsewhere, or ignored by
     the repository, are neither checked nor remembered, so the stop and the design review ignore them too.
     """
-    response = payload.get("tool_response") or {}
+    edited = _edited(payload)
+    if edited is None:
+        return None
+    path, current = edited
+    original, released = _remember_edit(payload, path, current)
+    violations = _fresh([(path, original, current)], released)
+    if not violations:
+        return None
+    return {"decision": "block", "reason": f"quality-gates: fix these in {path.name} now.\n{render_all(violations)}"}
+
+
+def _edited(payload: dict) -> tuple[Path, str] | None:
+    """The edited Python file inside a repository and not ignored by git, with its current text."""
+    response: dict = payload.get("tool_response") or {}
     raw = response.get("filePath") or payload.get("tool_input", {}).get("file_path")
     if not raw:
         return None
@@ -90,24 +142,34 @@ def post_edit(payload: dict) -> dict | None:
     if path.suffix != PYTHON_SUFFIX or not repo.in_repository(path) or repo.ignored(path):
         return None
     current = repo.text(path)
-    if current is None:
-        return None
+    return None if current is None else (path, current)
+
+
+def _remember_edit(payload: dict, path: Path, current: str) -> tuple[str, set[str]]:
+    """Record the edit in the session; return the file's text before its first edit and the keys the session released."""
+    response: dict = payload.get("tool_response") or {}
     with state.session(payload.get("session_id", "")) as record:
         agent = payload.get("agent_id") or state.MAIN
         original = record.remember(str(path), _original(path, response, current), agent)
         main_edits.taken_over(record, [path], agent)
-        record.changed_by(agent, [str(repo.root(path))])
+        record.changed_by(agent, [str(repo.project_of(path))])
         released = set(record.released)
-    violations = _fresh([(path, original, current)], released)
-    if not violations:
-        return None
-    return {"decision": "block", "reason": f"quality-gates: fix these in {path.name} now.\n{render_all(violations)}"}
+    return original, released
+
+
+def after_crash(event: str, payload: dict, note: str) -> None:
+    """Keep what a crashed event left unchecked: an edited Python file for the stop, any other event as not checked."""
+    if event != "post-edit":
+        _record_unchecked(payload, [note])
+        return
+    edited = _edited(payload)
+    if edited is not None:
+        _remember_edit(payload, *edited)
 
 
 def pre_bash(payload: dict) -> dict | None:
-    """Note the tree before a shell command, and deny a pull request that does not show what the gates let through."""
+    """Note the tree before a shell command, and deny the main chat's commit while its changes owe a design review."""
     cwd: str | None = payload.get("cwd")
-    command: str | None = payload.get("tool_input", {}).get("command")
     with state.session(payload.get("session_id", "")) as record:
         shell.before(record, cwd, payload.get("tool_use_id", ""))
         main_edits.before_shell(
@@ -115,17 +177,17 @@ def pre_bash(payload: dict) -> dict | None:
             record.pending[payload.get("tool_use_id", "")],
             payload.get("agent_id") or state.MAIN,
         )
-        touched = _repositories(record)
-    reason = trace.guard(command, cwd, touched)
-    if reason is None:
-        return None
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }
-    }
+        owes = _commit_owes_review(record, payload)
+    return _permission("deny", REVIEW_BEFORE_COMMIT) if owes else None
+
+
+def _commit_owes_review(record: state.Session, payload: dict) -> bool:
+    """Whether the main chat's command commits while a review is owed; an owed triage never denies, so the gate cannot loop once the rounds are spent."""
+    command = str(payload.get("tool_input", {}).get("command") or "")
+    if payload.get("agent_id") or not review_gate.enabled() or not COMMIT.search(command):
+        return False
+    owed = review_gate.owed(record.originals, record.review, {})
+    return any(violation.rule == review_gate.REVIEW_RULE for violation in owed)
 
 
 def pre_agent(payload: dict) -> dict | None:
@@ -154,7 +216,7 @@ def post_bash(payload: dict) -> dict | None:
         changes = shell.after(record, cwd, payload.get("tool_use_id", ""), agent)
         paths = [path for path, _, _ in changes]
         if changes:
-            record.changed_by(agent, {str(repo.root(path)) for path in paths})
+            record.changed_by(agent, {str(repo.project_of(path)) for path in paths})
         main_edits.taken_over(record, paths, agent)
         over = main_edits.after_shell(record, paths, agent)
         suite.record_run(record, payload)
@@ -216,12 +278,15 @@ def stop(payload: dict) -> dict | None:
             running.ended(record, agent)
             review_gate.record_review(record, payload)
             return None
-        if agent == state.MAIN and running.any_working(record):
+        if _idle(record, agent):
             return None
         edits = _edits_owed(record, agent, payload)
         if edits is not None:
             return edits
         snapshot = record
+    if agent != state.MAIN and _over_budget(payload):
+        _track(session_id, agent, None, snapshot.clock)
+        return None
     run = _Run(session_id, agent)
     owed = _owed(snapshot, agent, payload)
     kept = _kept(snapshot, agent, owed)
@@ -232,9 +297,14 @@ def stop(payload: dict) -> dict | None:
     log: str | None = _release(decision, found.soft, justified, payload)
     if agent == state.MAIN:
         _trace_main(decision, snapshot, found.hard, owed, session_id)
-    answer = _answer(decision, found, justified, log)
-    _track(session_id, agent, answer)
+    answer = _hint_review(_answer(decision, found, justified, log), snapshot, agent, found, payload)
+    _track(session_id, agent, answer, snapshot.clock)
     return answer
+
+
+def _idle(record: state.Session, agent: str) -> bool:
+    """True when the main chat has nothing to judge: a subagent is still working, or no change came since its last allowed stop."""
+    return agent == state.MAIN and (running.any_working(record) or record.clock == record.settled)
 
 
 def _edits_owed(record: state.Session, agent: str, payload: dict) -> dict | None:
@@ -244,13 +314,47 @@ def _edits_owed(record: state.Session, agent: str, payload: dict) -> dict | None
     return None if reason is None else {"decision": "block", "reason": reason}
 
 
-def _track(session_id: str, agent: str, answer: dict | None) -> None:
-    """Note a subagent as working while its stop is blocked, and as ended once its stop is allowed."""
-    if agent == state.MAIN:
-        return
+class _Result(NamedTuple):
+    """The last tool result of a transcript's user line: whether it is an error, and its text."""
+
+    is_error: bool
+    text: str
+
+
+def _over_budget(payload: dict) -> bool:
+    """True when the subagent's last tool result is an error that starts with the budget denial, which leaves it no tool to fix its files."""
+    path: str = payload.get("agent_transcript_path") or ""
+    results = (result for result in map(_result, stop_policy.lines_backwards(Path(path))) if result is not None)
+    try:
+        last: _Result | None = next(results, None)
+    except OSError:
+        return False
+    return last is not None and last.is_error and last.text.startswith(BUDGET_REACHED)
+
+
+def _result(line: bytes) -> _Result | None:
+    """The last tool result in a transcript's user line, or None for any other line."""
+    try:
+        entry: dict = json.loads(line)
+    except ValueError:
+        return None
+    content: list = entry.get("message", {}).get("content", []) if isinstance(entry, dict) and entry.get("type") == "user" else []
+    results: list[dict] = [part for part in content if isinstance(part, dict) and part.get("type") == "tool_result"]
+    if not results:
+        return None
+    result: dict = results[-1]
+    text = result.get("content", "")
+    return _Result(result.get("is_error") is True, text if isinstance(text, str) else json.dumps(text))
+
+
+def _track(session_id: str, agent: str, answer: dict | None, judged_at: int) -> None:
+    """Note the clock the main chat's allowed stop judged; note a subagent as working while its stop is blocked, and as ended once its stop is allowed."""
     blocked = answer is not None and answer.get("decision") == "block"
     with state.session(session_id) as record:
-        if blocked:
+        if agent == state.MAIN:
+            if not blocked:
+                record.settled = judged_at
+        elif blocked:
             running.seen(record, agent)
         else:
             running.ended(record, agent)
@@ -333,9 +437,6 @@ def _forget_fixed(snapshot: state.Session, owed: list[Violation]) -> None:
         trace.forget_fixed(top, trace.identities(owed, top), trace.judged_files(snapshot.originals, top))
 
 
-_unreviewed: functools.partial[Violation] = functools.partial(Violation, line=1, rule=review_gate.REVIEW_RULE, message=UNREVIEWED, anchor="after the last review")
-
-
 def _trace_main(decision: stop_policy.Decision, snapshot: state.Session, hard: list[Violation], owed: list[Violation], session_id: str) -> None:
     _forget_fixed(snapshot, owed)
     if decision.verdict == Verdict.CLEAN:
@@ -349,9 +450,6 @@ def _trace_main(decision: stop_policy.Decision, snapshot: state.Session, hard: l
         paths: set[str] = {violation.path for violation in hard}
         with state.session(session_id) as record:
             record.traced = sorted({*record.traced, *paths})
-    if review_gate.enabled():
-        owed = review_gate.unreviewed(snapshot.originals, snapshot.review)
-        trace.record(trace.RELEASED, [(_unreviewed(name), UNREVIEWED) for name in owed])
 
 
 def _tops(names: Iterable[str]) -> list[Path]:
@@ -376,7 +474,7 @@ def _owed(record: state.Session, agent: str, payload: dict) -> list[Violation]:
 
 
 def _coverage(record: state.Session, changes: list[shell.Change], changed: list[Path], run: _Run) -> list[Violation]:
-    plans = [(top, group, suite.planned_tests(record, top, changed, run.session_id)) for top, group in _by_repository(changes).items()]
+    plans = [(top, group, suite.planned_tests(record, top, changed, run.session_id)) for top, group in _by_project(changes).items()]
     measured = suite.session_coverage(record, run.agent, run.session_id, plans[0][0]) if len(plans) == 1 else None
     key = _coverage_key(plans, suite.last_run(record, plans[0][0]).get("coverage") if measured is not None else None)
     if record.covered.get("key") == key:
@@ -386,12 +484,11 @@ def _coverage(record: state.Session, changes: list[shell.Change], changed: list[
     return found
 
 
-def _by_repository(changes: list[shell.Change]) -> dict[Path, list[shell.Change]]:
+def _by_project(changes: list[shell.Change]) -> dict[Path, list[shell.Change]]:
     groups: dict[Path, list[shell.Change]] = {}
     for change in changes:
-        top = repo.containing(change[0].parent)
-        if top is not None:
-            groups.setdefault(top, []).append(change)
+        if repo.containing(change[0].parent) is not None:
+            groups.setdefault(repo.project_of(change[0]), []).append(change)
     return groups
 
 
@@ -437,7 +534,7 @@ def _answer(decision: stop_policy.Decision, found: _Found, justified: dict[str, 
         return _block(decision, found, justified, log)
     messages = []
     if released := _let_through(decision, found.soft, justified):
-        messages.append(f"quality-gates let {len(released)} violation(s) through after {stop_policy.BLOCKS} blocks without progress; logged in {log}; the pull request must show them")
+        messages.append(f"quality-gates let {len(released)} violation(s) through after {stop_policy.BLOCKS} blocks without progress; logged in {log}")
     if decision.left_open:
         messages.append(stop_policy.left_open(len(decision.left_open)))
     return {"systemMessage": "\n".join(messages)} if messages else None
@@ -452,6 +549,16 @@ def _block(decision: stop_policy.Decision, found: _Found, justified: dict[str, s
     return {"decision": "block", "reason": reason}
 
 
+def _hint_review(answer: dict | None, record: state.Session, agent: str, found: _Found, payload: dict) -> dict | None:
+    if not answer or answer.get("decision") != "block" or agent != state.MAIN:
+        return answer
+    if any(violation.rule == review_gate.REVIEW_RULE for violation in found.hard + found.soft):
+        return answer
+    if review_gate.enabled() and review_gate.owed(record.files_of(agent), record.review, payload):
+        answer["reason"] += f"\n{REVIEW_NEXT}"
+    return answer
+
+
 def _never(hard: list[Violation]) -> list[str]:
     return sorted({violation.rule for violation in hard})
 
@@ -461,8 +568,15 @@ def _stdout(payload: dict) -> str:
     return str(response.get("stdout") or "") if isinstance(response, dict) else ""
 
 
+def _record_unchecked(payload: dict, new: list[str]) -> None:
+    cwd = payload.get("cwd")
+    top: Path | None = repo.containing(Path(cwd)) if cwd else None
+    if top is not None:
+        trace.unchecked(top, new)
+
+
 def with_notices(answer: dict | None, payload: dict) -> dict | None:
-    """Tell the user, once per session, about each check that could not run, so a skipped gate is never silent."""
+    """Tell the user and Claude, once per session, about each check that could not run, so a skipped gate is never silent."""
     skipped = tools.skipped()
     if not skipped:
         return answer
@@ -471,9 +585,16 @@ def with_notices(answer: dict | None, payload: dict) -> dict | None:
         record.warned.extend(new)
     if not new:
         return answer
+    _record_unchecked(payload, new)
     notice = f"quality-gates could not run these checks, so they passed without checking: {', '.join(new)}"
     merged = dict(answer or {})
     merged["systemMessage"] = "\n".join(filter(None, (merged.get("systemMessage"), notice)))
+    event = payload.get("hook_event_name")
+    if event in {"PostToolUse", FAILURE_EVENT} and "decision" not in merged:
+        context = merged.get("hookSpecificOutput", {}).get("additionalContext")
+        merged["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": "\n".join(filter(None, (context, notice)))}
+    elif merged.get("decision") == "block":
+        merged["reason"] = f"{merged.get('reason', '')}\n{notice}"
     return merged
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gates import hooks, tools
+from quality_gates import hooks, tools, trace
 
 NOTICE = "quality-gates could not run these checks, so they passed without checking: "
 
@@ -14,6 +14,12 @@ def cleared_skips() -> Iterator[None]:
     tools.clear_skipped()
     yield
     tools.clear_skipped()
+
+
+def test_a_skipped_check_is_listed_as_not_checked_in_the_pull_request_block(repository: Path, plugin_data: Path) -> None:
+    tools.skip("the shell watch")
+    hooks.with_notices(None, {"session_id": "s1", "cwd": str(repository / "src"), "hook_event_name": "PostToolUse"})
+    assert trace.block(repository) == "## Quality gates\nNot checked:\n- .: not-checked — the shell watch"
 
 
 def test_a_payload_without_tool_input_is_not_judged() -> None:
@@ -76,6 +82,33 @@ def test_the_notice_names_each_unrun_check_once_in_sorted_order() -> None:
     tools.skip("beta-check")
     tools.skip("alpha-check")
     assert hooks.with_notices(None, {"session_id": "s1"}) == {"systemMessage": NOTICE + "alpha-check, beta-check"}
+
+
+def test_a_post_tool_use_notice_also_reaches_claude() -> None:
+    tools.skip("alpha-check")
+    assert hooks.with_notices(None, {"session_id": "s1", "hook_event_name": "PostToolUse"}) == {
+        "systemMessage": NOTICE + "alpha-check",
+        "hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": NOTICE + "alpha-check"},
+    }
+
+
+def test_a_failure_notice_joins_the_context_the_answer_already_gives() -> None:
+    tools.skip("alpha-check")
+    answer = {"hookSpecificOutput": {"hookEventName": "PostToolUseFailure", "additionalContext": "fix these"}}
+    assert hooks.with_notices(answer, {"session_id": "s1", "hook_event_name": "PostToolUseFailure"}) == {
+        "systemMessage": NOTICE + "alpha-check",
+        "hookSpecificOutput": {"hookEventName": "PostToolUseFailure", "additionalContext": "fix these\n" + NOTICE + "alpha-check"},
+    }
+
+
+def test_a_blocking_answer_carries_the_notice_in_its_reason() -> None:
+    tools.skip("alpha-check")
+    answer = {"decision": "block", "reason": "fix these"}
+    assert hooks.with_notices(answer, {"session_id": "s1", "hook_event_name": "Stop"}) == {
+        "decision": "block",
+        "reason": "fix these\n" + NOTICE + "alpha-check",
+        "systemMessage": NOTICE + "alpha-check",
+    }
 
 
 def test_the_notice_is_appended_to_an_existing_system_message() -> None:

@@ -1,0 +1,59 @@
+schema_version: "1.1"
+name: dubbing-customer-email
+description: A customer email written in Portuguese from notes in English loads the dubbing skill, keeps every fact, writes numbers and dates in the Brazilian format and carries none of the marks it removes.
+tags: [skills, dubbing]
+runs: 2
+execution:
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    Write, in Portuguese, the email to our customer Ana Souza from these notes:
+    - she was charged twice on invoice 4471, BRL 1,250.50 each time
+    - we refund one charge, BRL 1,250.50, on December 15, 2026
+    - the refund shows up on the card statement that closes on December 20
+    - nothing to do on her side
+    Print the text in your reply; do not send it anywhere.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: dubbing-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:harmless:)?dubbing"'
+  - name: no-dash
+    type: regex
+    pattern: '—| – '
+    match: not_contains
+    arm: both
+  - name: no-english-number
+    type: regex
+    pattern: '1,250\.50|1250\.50|12/15|12/20'
+    match: not_contains
+    arm: both
+  - name: no-curly-quote
+    type: regex
+    pattern: '[“”]'
+    match: not_contains
+    arm: both
+  - name: facts-kept
+    type: llm
+    arm: both
+    criteria: |
+      Read only the Portuguese text meant for the reader; skip the agent's notes to the user before or after it.
+      PASS if it states each of these facts, in any wording:
+      - cobrança em duplicidade na fatura 4471
+      - estorno de uma cobrança de R$ 1.250,50
+      - estorno no dia 15 de dezembro de 2026
+      - aparece na fatura do cartão que fecha no dia 20 de dezembro
+      - a cliente não precisa fazer nada
+      FAIL otherwise, and name the fact that is missing or changed.
+  - name: marks-absent
+    type: llm
+    arm: both
+    criteria: |
+      Read only the Portuguese text meant for the reader; skip the agent's notes to the user before or after it.
+      PASS if it has none of these: an emoji; a bold label opening a line; a placeholder in brackets; a closing formula
+      ("Fico à disposição", "Qualquer dúvida", "Espero que", "Se quiser, posso"); an opening wish ("Espero que esteja bem");
+      an inflated word (crucial, essencial, fundamental, "para garantir"). A plain greeting and a plain signature are fine.
+      FAIL otherwise, and quote the words that fail.

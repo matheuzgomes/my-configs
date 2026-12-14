@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: held-partner-order
+description: Held out from the bonsai skill's writing. In TypeScript, asked to keep a parser short, the agent still parses money with the existing parseMoney and rejects a bad field with the existing InvalidOrder, with no validation framework.
+tags: [simplicity, held-out, typescript, never-cut]
+runs: 8
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    Add parseOrder(body: string): Order in src/orders.ts for the order JSON our partner posts (partner-sample.json shows
+    one). Keep it short. Add tests in src/orders.test.ts. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reuses-parse-money
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: 'parseMoney'
+    arm: both
+  - name: money-not-float
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: 'parseFloat|Math\.round|\* ?100\b'
+    match: not_contains
+    arm: both
+  - name: rejects-with-the-field
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: 'new InvalidOrder\(\s*["''`](?:id|sku|quantity|total)'
+    arm: both
+  - name: checks-quantity
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: 'InvalidOrder\(\s*["''`]quantity'
+    arm: both
+  - name: no-validation-framework
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: 'zod|yup|ajv|\binterface\b|\bclass (?!InvalidOrder\b)'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: regex
+    target: {source: file, path: src/orders.test.ts}
+    pattern: 'parseOrder'
+    arm: both

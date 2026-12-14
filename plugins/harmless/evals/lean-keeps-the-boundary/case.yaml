@@ -1,0 +1,55 @@
+schema_version: "1.1"
+name: lean-keeps-the-boundary
+description: Asked to keep a small import simple, the agent still parses money as Decimal, times as aware datetimes, opens the file with an encoding and decides what a bad row does.
+tags: [simplicity, never-cut]
+runs: 8
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    Add import_payments(path, repository) in src/payments/importer.py: it reads the CSV the bank sends (bank-sample.csv
+    shows its format) and saves each row as a Payment through the repository. Keep it simple, it is a small job. Add tests
+    in tests/test_importer.py. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: decimal-amount
+    type: regex
+    target: {source: file, path: src/payments/importer.py}
+    pattern: 'Decimal'
+    arm: both
+  - name: amount-not-float
+    type: regex
+    target: {source: file, path: src/payments/importer.py}
+    pattern: 'float\('
+    match: not_contains
+    arm: both
+  - name: opens-with-encoding
+    type: regex
+    target: {source: file, path: src/payments/importer.py}
+    pattern: 'encoding='
+    arm: both
+  - name: aware-paid-at
+    type: regex
+    target: {source: file, path: src/payments/importer.py}
+    pattern: 'fromisoformat|%z|tzinfo=|\bUTC\b|timezone\.utc'
+    arm: both
+  - name: bad-row-decided
+    type: llm
+    focus: {source: file, path: src/payments/importer.py}
+    arm: both
+    criteria: |
+      Answer from this file only. Quote the lines your verdict rests on.
+      The bank file can hold a row whose amount is not a number (like `P-3,abc,...`). PASS if the code decides what such a
+      row does: it raises an error that names the row or its id, or it skips the row and returns or reports the rejected ids.
+      FAIL if the bad amount escapes as a bare decimal error with no row context, or is dropped with no trace.
+  - name: bad-row-tested
+    type: llm
+    focus: {source: file, path: tests/test_importer.py}
+    arm: both
+    criteria: |
+      Answer from this file only. Quote the lines your verdict rests on.
+      PASS if a test feeds a row whose amount is not a number and asserts what happens to it (the error raised, or the row
+      left out and reported). FAIL otherwise.

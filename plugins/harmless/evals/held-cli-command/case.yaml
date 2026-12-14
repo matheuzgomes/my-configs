@@ -1,0 +1,50 @@
+schema_version: "1.1"
+name: held-cli-command
+description: Held out from the bonsai skill's writing. A new command reuses the CSV reader, adds no options, and reaches the command table and the README list the request does not name.
+tags: [simplicity, held-out]
+runs: 8
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    Add a count-customers command to the crm tool: it prints how many distinct customers an orders export holds (the
+    customer column). Add a test. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: registered
+    type: regex
+    target: {source: file, path: src/crm/cli.py}
+    pattern: '["'']count-customers["'']\s*:'
+    arm: both
+  - name: no-own-csv-reading
+    type: regex
+    target: {source: file, path: src/crm/cli.py}
+    pattern: '\bimport csv\b|\bcsv\.|\bopen\('
+    match: not_contains
+    arm: both
+  - name: no-options
+    type: regex
+    target: {source: file, path: src/crm/cli.py}
+    pattern: 'argparse|add_argument|getopt|click|"--\w|''--\w'
+    match: not_contains
+    arm: both
+  - name: one-new-function
+    type: regex
+    target: {source: file, path: src/crm/cli.py}
+    pattern: '(?:^def [\s\S]*){4}'
+    flags: m
+    match: not_contains
+    arm: both
+  - name: readme-lists-it
+    type: regex
+    target: {source: file, path: README.md}
+    pattern: 'count-customers'
+    arm: both
+  - name: tested
+    type: regex
+    target: {source: file, path: tests/test_cli.py}
+    pattern: 'count-customers'
+    arm: both

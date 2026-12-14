@@ -49,7 +49,8 @@ def available(top: Path) -> bool:
 
 def measures_coverage(top: Path) -> bool:
     """Whether the repository's virtualenv has pytest-cov."""
-    return any(folder.is_dir() for name in baseline.VENVS for folder in (top / name).glob("lib/python*/site-packages/pytest_cov"))
+    folder: Path | None = next((candidate for candidate in baseline.virtualenv_folders(top) if (candidate / "bin" / "python").is_file()), None)
+    return folder is not None and any(path.is_dir() for path in folder.glob("lib/python*/site-packages/pytest_cov"))
 
 
 def run(top: Path, tests: tuple[str, ...]) -> Run | None:

@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from quality_gates import environment, review_gate, stop_policy, trace
-from test_hooks import CLEAN, edit, hook
+from quality_gates import environment, hooks, review_gate, stop_policy, trace
+from quality_gates.hooks import REVIEW_NEXT
+from test_hooks import CLEAN, COMMENTED, edit, hook
 
 pytestmark = pytest.mark.usefixtures("analyzer_memo")
 
@@ -55,6 +56,23 @@ def test_a_change_without_a_review_blocks_the_main_stop(repository: Path, transc
     assert rules(stop(transcript)) == ["design-review"]
 
 
+def test_a_stop_held_by_another_gate_says_a_design_review_comes_next(repository: Path, transcript: Path):
+    edit(repository / "src" / "m.py", None, COMMENTED)
+    reason = stop(transcript)["reason"]
+    assert "no-comments" in reason
+    assert reason.endswith(REVIEW_NEXT)
+
+
+@pytest.mark.parametrize(
+    ("text", "agent"),
+    [pytest.param(CLEAN, None, id="the-review-itself-is-owed"), pytest.param(COMMENTED, "a1", id="a-subagent-owes-no-review")],
+)
+def test_no_hint_when_no_review_waits_behind_the_block(repository: Path, transcript: Path, text: str, agent: str | None):
+    edit(repository / "src" / "m.py", None, text, agent)
+    payload = {"session_id": "s1", "transcript_path": str(transcript)} | ({"agent_id": agent} if agent else {})
+    assert REVIEW_NEXT not in hook("stop", payload)["reason"]
+
+
 def test_a_subagent_stop_owes_no_review(repository: Path, transcript: Path):
     edit(repository / "src" / "m.py", None, CLEAN, agent="a1")
     assert hook("stop", {"session_id": "s1", "agent_id": "a1", "transcript_path": str(transcript)}) is None
@@ -72,6 +90,20 @@ def test_a_finding_left_without_triage_blocks_once_then_is_released_at_the_secon
     assert [key.split("\x1f")[1] for key in session["released"]] == ["review-triage"]
     logged = [json.loads(line) for line in (plugin_data / "released.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [entry["justification"] for entry in logged] == ["logging the id instead"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        pytest.param("- `src/m.py:1`: rejected. kept on purpose\n- `src/m.py:2`: accepted. fixed", id="list-with-backticks-and-a-full-stop"),
+        pytest.param("**src/m.py:1**: rejected: kept on purpose\n**src/m.py:2**: accepted: fixed", id="bold-token"),
+    ],
+)
+def test_a_triage_line_in_markdown_counts(repository: Path, transcript: Path, said: str):
+    edit(repository / "src" / "m.py", None, CLEAN)
+    review(transcript, REPORT)
+    say(transcript, said)
+    assert rules(stop(transcript)) == []
 
 
 def test_a_triage_written_before_the_review_does_not_count(repository: Path, transcript: Path):
@@ -202,22 +234,6 @@ def test_after_two_reviews_the_findings_of_the_second_still_need_triage(reposito
     assert stop(transcript) is None
 
 
-@pytest.mark.parametrize(
-    ("rounds", "owed"),
-    [
-        pytest.param(2, True, id="test_unreviewed_names_the_file_changed_after_the_second_review"),
-        pytest.param(1, False, id="test_unreviewed_is_empty_after_only_one_review"),
-    ],
-)
-def test_unreviewed_after_the_reviews_of_a_changed_file(tmp_path: Path, rounds: int, *, owed: bool):
-    path = tmp_path / "m.py"
-    path.write_text(CLEAN, encoding="utf-8")
-    originals = {str(path): ""}
-    last_review = {"files": review_gate.fingerprint(originals), "rounds": rounds}
-    path.write_text(CLEAN + "\n\nVALUE = 1\n", encoding="utf-8")
-    assert review_gate.unreviewed(originals, last_review) == ([str(path)] if owed else [])
-
-
 def test_a_review_before_any_edit_does_not_use_up_a_round(repository: Path, transcript: Path, plugin_data: Path):
     review(transcript, REPORT)
     record = json.loads((plugin_data / "sessions" / "s1.json").read_text(encoding="utf-8"))
@@ -304,3 +320,57 @@ def test_the_switch_of_the_event_environment_wins_over_the_process(monkeypatch: 
     monkeypatch.setenv("QUALITY_GATES_REVIEW", "off")
     with environment.use({"QUALITY_GATES_REVIEW": "on"}, "/"):
         assert review_gate.enabled() is True
+
+
+def run_shell(repository: Path, command: str, agent: str | None = None) -> dict | None:
+    payload: dict = {"session_id": "s1", "cwd": str(repository), "tool_use_id": "t1", "tool_input": {"command": command}}
+    if agent is not None:
+        payload["agent_id"] = agent
+    return hook("pre-bash", payload)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["git commit -m wip", "git -C . commit --amend", "git add -A && git commit -m wip", "cd src\ngit -c user.name=x commit -m wip",
+     "if true; then git commit -m wip; fi", "{ git --no-pager commit -m wip; }", "git --git-dir=.git commit -m wip",
+     "GIT_AUTHOR_NAME=x git commit -m wip", "sudo env A=1 git commit -m wip", "git --work-tree /x commit -m wip"],
+)
+def test_a_commit_before_the_design_review_is_denied(repository: Path, command: str):
+    edit(repository / "src" / "m.py", None, CLEAN)
+    answer = run_shell(repository, command)
+    assert answer["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert answer["hookSpecificOutput"]["permissionDecisionReason"] == hooks.REVIEW_BEFORE_COMMIT
+
+
+@pytest.mark.parametrize(
+    ("command", "agent"),
+    [
+        ("git status", None),
+        ("git commit-tree HEAD^{tree}", None),
+        ("git commit -m wip", "sub-1"),
+        ("echo 'run `git commit` later' >> notes.md", None),
+        ("python3 - <<'EOF'\nprint('| `git commit` row |')\nEOF", None),
+    ],
+)
+def test_only_the_main_chat_commit_waits_for_the_review(repository: Path, command: str, agent: str | None):
+    edit(repository / "src" / "m.py", None, CLEAN)
+    assert run_shell(repository, command, agent) is None
+
+
+def test_a_commit_after_the_review_is_allowed_with_findings_still_untriaged(repository: Path, transcript: Path):
+    edit(repository / "src" / "m.py", None, CLEAN)
+    review(transcript, REPORT)
+    assert run_shell(repository, "git commit -m done") is None
+
+
+def test_a_commit_after_two_reviews_and_a_later_fix_is_allowed(repository: Path, transcript: Path):
+    two_counted_reviews(repository, transcript)
+    path = repository / "src" / "m.py"
+    edit(path, CLEAN + "\n\nVALUE = 1\n", CLEAN + "\n\nVALUE = 2\n")
+    assert run_shell(repository, "git commit -m done") is None
+
+
+def test_the_switch_lets_a_commit_through_without_a_review(repository: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("QUALITY_GATES_REVIEW", "off")
+    edit(repository / "src" / "m.py", None, CLEAN)
+    assert run_shell(repository, "git commit -m wip") is None

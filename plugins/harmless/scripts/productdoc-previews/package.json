@@ -1,0 +1,13 @@
+{
+  "name": "harmless-productdoc-cache",
+  "private": true,
+  "description": "The pinned productdoc viewer and preview toolchain the harmless wrapper installs into ~/.cache/harmless/productdoc. Bump on purpose, never to latest.",
+  "dependencies": {
+    "@storybook/react": "11.0.3",
+    "@vitejs/plugin-react": "6.3.1",
+    "playwright": "1.65.2",
+    "product-doc": "0.22.0",
+    "storybook": "11.0.3",
+    "vite": "8.4.2"
+  }
+}

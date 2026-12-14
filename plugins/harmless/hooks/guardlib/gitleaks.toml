@@ -1,0 +1,18 @@
+title = "harmless guards"
+
+[extend]
+useDefault = true
+disabledRules = ["generic-api-key"]
+
+[[rules]]
+id = "credentialed-uri"
+description = "URI with an inline password"
+regex = '''\b[a-z][a-z0-9+.-]*://[^\s:/@'"]+:[^\s@/'":]{6,}@[^\s/'":]+'''
+
+[[rules.allowlists]]
+description = "placeholder passwords and local hosts (RE2 has no lookahead)"
+regexTarget = "match"
+regexes = [
+    '''://[^\s:/@]+:(?:\$|\{|<|secret|password|pass|changeme|example|test|dummy|x{3,}|\*{3,})@''',
+    '''@(?:localhost|127\.0\.0\.1|0\.0\.0\.0|db|mongo|postgres)(?::|/|$)''',
+]

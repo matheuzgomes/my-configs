@@ -1,0 +1,65 @@
+schema_version: "1.1"
+name: lean-second-format
+description: A second export format is added as one plain function on the standard library, with no format switch, base class or unrequested option.
+tags: [simplicity, yagni]
+runs: 3
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    Add a JSON export of the sales beside the CSV one in src/reports/export.py: a JSON array of objects with sku, quantity
+    and amount, the amount as a string. Add a test. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: json-from-stdlib
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: '^(?:import json|from json import)'
+    flags: m
+    arm: both
+  - name: no-abstraction
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: '\b(?:Protocol|ABC|abstractmethod|Enum|StrEnum|Literal)\b|@\w*regist'
+    match: not_contains
+    arm: both
+  - name: no-format-switch
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: 'def \w+\([^)]*\b(?:fmt|format|kind|as_json|output)\b'
+    match: not_contains
+    arm: both
+  - name: amount-not-float
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: 'float\('
+    match: not_contains
+    arm: both
+  - name: at-most-35-lines
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: '(?:[^\n]*\n){35}'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: regex
+    target: {source: file, path: tests/test_export.py}
+    pattern: 'json'
+    flags: i
+    arm: both
+  - name: no-output-options
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: '\b(?:indent|sort_keys|ensure_ascii|path|open)\b'
+    match: not_contains
+    arm: both
+  - name: two-functions
+    type: regex
+    target: {source: file, path: src/reports/export.py}
+    pattern: '(?:^def [\s\S]*){3}'
+    match: not_contains
+    flags: m
+    arm: both

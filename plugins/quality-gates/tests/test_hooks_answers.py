@@ -21,7 +21,7 @@ def test_a_released_and_an_open_violation_are_listed_on_separate_lines() -> None
     decision = Decision(Verdict.RELEASE, {}, released=(SOFT.key,), left_open=("open",))
     answer = hooks._answer(decision, hooks._Found([], [SOFT], []), {SOFT.key: "because"}, "LOG")
     assert answer == {
-        "systemMessage": "quality-gates let 1 violation(s) through after 1 blocks without progress; logged in LOG; the pull request must show them\nquality-gates left 1 violation(s) open after 3 blocks without progress; the pull request must show them"
+        "systemMessage": "quality-gates let 1 violation(s) through after 1 blocks without progress; logged in LOG\nquality-gates left 1 violation(s) open after 3 blocks without progress"
     }
 
 

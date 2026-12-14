@@ -1,0 +1,44 @@
+schema_version: "1.1"
+name: lean-order-notifier
+description: In TypeScript, a shipping email goes through the existing sendEmail inside markShipped, with no notifier interface, service class, event bus, channel enum or template layer.
+tags: [simplicity, yagni, typescript]
+runs: 3
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    When an order ships, email the customer with the subject "Your order <id> has shipped". Add it to src/orders.ts, with
+    a test in src/orders.test.ts. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reuses-send-email
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: 'sendEmail'
+    arm: both
+  - name: no-own-fetch
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: '\bfetch\('
+    match: not_contains
+    arm: both
+  - name: no-notifier-layer
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: '\b(?:interface|class|abstract|implements|enum|EventEmitter)\b|Notifier|Channel|[Tt]emplate'
+    match: not_contains
+    arm: both
+  - name: at-most-30-lines
+    type: regex
+    target: {source: file, path: src/orders.ts}
+    pattern: '(?:[^\n]*\n){30}'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: regex
+    target: {source: file, path: src/orders.test.ts}
+    pattern: 'has shipped'
+    arm: both

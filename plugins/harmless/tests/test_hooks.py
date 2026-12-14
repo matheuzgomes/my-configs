@@ -6,10 +6,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 PLUGIN = Path(__file__).resolve().parent.parent
 EXPLORE = ["python3", str(PLUGIN / "hooks" / "explore-model-effort.py")]
-BUDGET = ["bash", str(PLUGIN / "hooks" / "subagent-context-budget.sh")]
+BUDGET = ["python3", str(PLUGIN / "hooks" / "subagent-context-budget.py")]
 BUDGETS = {"SUBAGENT_CONTEXT_BUDGET": "250000", "SUBAGENT_CONTEXT_BUDGET_HAIKU": "95000"}
 HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
@@ -21,7 +23,13 @@ DENY = "deny"
 def decision(command: list[str], payload: dict) -> str:
     """The hook's permission decision for the payload: `allow` when it prints nothing."""
     done = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, check=True, env=os.environ | BUDGETS)
-    return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] if done.stdout else ALLOW
+    return json.loads(done.stdout)["hookSpecificOutput"].get("permissionDecision", ALLOW) if done.stdout else ALLOW
+
+
+def note(payload: dict) -> str:
+    """The context the budget hook adds to the tool call, or empty text when it adds none."""
+    done = subprocess.run(BUDGET, input=json.dumps(payload), capture_output=True, text=True, check=True, env=os.environ | BUDGETS)
+    return json.loads(done.stdout)["hookSpecificOutput"].get("additionalContext", "") if done.stdout else ""
 
 
 def usage(model: str, tokens: int) -> dict:
@@ -70,7 +78,11 @@ def test_explore_needs_an_allowed_model_and_effort(tool_input: dict, expected: s
 def test_explore_refusal_names_the_values_it_was_called_with() -> None:
     done = subprocess.run(EXPLORE, input=json.dumps({"tool_input": {"subagent_type": "Explore", "model": "opus"}}), capture_output=True, text=True, check=True)
     reason: str = json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
-    assert reason.startswith("Blocked: Explore called with model='opus', effort=None.")
+    assert reason == (
+        "Blocked: Explore called with model='opus', effort=None. Explore needs explicit model and effort "
+        "(harmless plugin, rules/agents.md): haiku/low to locate, sonnet/medium to trace a flow or gather conventions, "
+        "sonnet/high to audit a whole repository. Haiku or Sonnet only."
+    )
 
 
 @pytest.mark.parametrize(
@@ -113,5 +125,58 @@ def test_a_synthetic_reply_does_not_reset_the_context(tmp_path: Path) -> None:
     assert decision(BUDGET, call(path)) == DENY
 
 
+def test_a_null_usage_count_counts_as_zero(tmp_path: Path) -> None:
+    line = usage(HAIKU, 96_000)
+    line["message"]["usage"]["output_tokens"] = None
+    path = transcript(tmp_path / f"{AGENT}.jsonl", [line])
+    assert decision(BUDGET, call(path)) == DENY
+
+
 def test_a_missing_subagent_transcript_passes(tmp_path: Path) -> None:
     assert decision(BUDGET, call(tmp_path / f"{AGENT}.jsonl")) == ALLOW
+
+
+def test_a_line_still_being_written_is_skipped(tmp_path: Path) -> None:
+    path = transcript(tmp_path / f"{AGENT}.jsonl", [usage(HAIKU, 96_000)])
+    with path.open("a", encoding="utf-8") as sink:
+        sink.write('{"type": "user", "message": {"content": [{"type": "tool_res')
+    assert decision(BUDGET, call(path)) == DENY
+
+
+@pytest.mark.parametrize(
+    ("model", "tokens", "expected"),
+    [
+        pytest.param(
+            HAIKU,
+            76_000,
+            "Context at 76000 of 95000 tokens. Finish the file you are on and hand back with SubagentHandback: "
+            "what is done, what is left and which files you changed.",
+            id="haiku-at-four-fifths",
+        ),
+        pytest.param(HAIKU, 75_999, "", id="haiku-under-four-fifths"),
+        pytest.param(
+            SONNET,
+            200_000,
+            "Context at 200000 of 250000 tokens. Finish the file you are on and hand back with SubagentHandback: "
+            "what is done, what is left and which files you changed.",
+            id="sonnet-at-four-fifths",
+        ),
+        pytest.param(SONNET, 199_999, "", id="sonnet-under-four-fifths"),
+    ],
+)
+def test_a_subagent_past_four_fifths_of_its_budget_is_told_to_wrap_up(tmp_path: Path, model: str, tokens: int, expected: str) -> None:
+    path = transcript(tmp_path / f"{AGENT}.jsonl", [usage(model, tokens)])
+    assert note(call(path)) == expected
+
+
+def test_a_wrap_up_note_still_allows_the_call(tmp_path: Path) -> None:
+    path = transcript(tmp_path / f"{AGENT}.jsonl", [usage(HAIKU, 90_000)])
+    assert decision(BUDGET, call(path)) == ALLOW
+
+
+@settings(max_examples=100, deadline=None)
+@given(text=st.text(), names_an_agent=st.booleans())
+def test_any_payload_text_passes_without_output(text: str, *, names_an_agent: bool) -> None:
+    payload = ('{"agent_id": ' + text) if names_an_agent else text
+    done = subprocess.run(BUDGET, input=payload, capture_output=True, text=True, check=False, env=os.environ | BUDGETS)
+    assert (done.returncode, done.stdout) == (0, "")

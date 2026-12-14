@@ -99,8 +99,8 @@ def test_no_keys_is_clean():
     assert decision.record == {"seen": {}}
 
 
-def test_left_open_names_the_count_and_the_pull_request():
-    assert left_open(2) == f"quality-gates left 2 violation(s) open after {HARD_BLOCKS} blocks without progress; the pull request must show them"
+def test_left_open_names_the_count_and_the_stall():
+    assert left_open(2) == f"quality-gates left 2 violation(s) open after {HARD_BLOCKS} blocks without progress"
 
 
 def test_the_head_is_the_same_at_every_count():
@@ -110,8 +110,9 @@ def test_the_head_is_the_same_at_every_count():
 def test_the_justify_tail_asks_for_one_line_per_violation():
     tail = reason(Verdict.JUSTIFY, "listing").splitlines()[-1]
     assert tail == (
-        "Fix each one. If one cannot be fixed, end your reply with one line per violation, "
-        "`path: rule: why it stays`; the next stop lets it through and the pull request will show that line."
+        "Fix each one. When the task is done and one still cannot be fixed, end your reply with one line per violation, "
+        "`path: rule: why it stays`; the next stop lets it through. "
+        "While the task still has steps left, keep working: the next stop asks again."
     )
 
 
@@ -134,6 +135,7 @@ def test_the_never_pass_sentence_names_the_hard_rules():
         pytest.param("- src/a.py: tests-green:", None, id="a_reply_without_a_why_justifies_nothing"),
         pytest.param("- other/src/a.py: tests-green: needs a GCP project", None, id="a_reply_for_a_longer_path_justifies_nothing"),
         pytest.param("- lib/a.py: tests-green: needs a GCP project", None, id="a_reply_for_a_different_directory_justifies_nothing"),
+        pytest.param("- src/a.py: tests-green: SubagentHandback is the only tool I can call now", None, id="a_why_about_the_handback_tool_justifies_nothing"),
     ],
 )
 def test_a_reply_line_justifies_only_when_it_names_the_file_and_rule_with_a_why(repository: Path, reply: str, expected: str | None) -> None:

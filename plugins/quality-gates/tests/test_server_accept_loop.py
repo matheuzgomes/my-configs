@@ -20,7 +20,8 @@ def loop(tmp_path: Path) -> Iterator[tuple[Path, threading.Thread]]:
     path = tmp_path / "qg.sock"
     listener = server._bind(path)
     assert listener is not None
-    thread = threading.Thread(target=server._accept_loop, args=(listener, make_root(tmp_path), IDLE), daemon=True)
+    root = make_root(tmp_path)
+    thread = threading.Thread(target=server._accept_loop, args=(listener, root, server.signature(root), IDLE), daemon=True)
     thread.start()
     yield path, thread
     thread.join(timeout=CLIENT_WAIT)

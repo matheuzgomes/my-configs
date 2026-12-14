@@ -95,3 +95,14 @@ def test_a_tracked_file_deleted_from_disk_is_restored_from_head(project: Path, t
     baseline._populate(project, target, {})
     assert (target / "src/pkg/inner/gone.py").read_text(encoding="utf-8") == GONE
     assert _files_under(target) == TRACKED
+
+
+def test_the_base_of_a_project_folder_restores_its_files_from_head_by_their_project_paths(repository: Path, tmp_path: Path) -> None:
+    _write(repository, {"pkg/data.json": DATA, "pkg/src/gone.py": GONE, "other/data.json": DATA})
+    _git(repository, "add", "-A")
+    _git(repository, "commit", "-qm", "base")
+    _write(repository, {"pkg/data.json": DATA_EDITED})
+    (repository / "pkg/src/gone.py").unlink()
+    target = tmp_path / "base"
+    baseline._populate(repository / "pkg", target, {})
+    assert {name: (target / name).read_text(encoding="utf-8") for name in _files_under(target)} == {"data.json": DATA, "src/gone.py": GONE}

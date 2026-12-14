@@ -10,7 +10,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from quality_gates import environment
+from quality_gates import environment, repo
 
 MAIN = "main"
 UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
@@ -35,6 +35,7 @@ class Session:
     pending: per running shell command, the digest of each changed Python file before it ran.
     warned: checks that could not run and that the user was already told about.
     clock: a counter that orders the session's Python changes and test runs.
+    settled: the clock at the main chat's last allowed stop; -1 before the first.
     edited: per agent, the clock of its last Python change.
     edited_in: per repository root, as str(root), per agent, the clock of its last Python change in that repository.
     tested: per repository root, as str(root), the last test run: its clock and whether it passed; the key "" holds a run outside every repository, which counts for each one.
@@ -58,6 +59,7 @@ class Session:
     pending: dict[str, dict[str, str]] = field(default_factory=dict)
     warned: list[str] = field(default_factory=list)
     clock: int = 0
+    settled: int = -1
     edited: dict[str, int] = field(default_factory=dict)
     edited_in: dict[str, dict[str, int]] = field(default_factory=dict)
     tested: dict[str, dict] = field(default_factory=dict)
@@ -182,3 +184,28 @@ def _migrated(data: dict) -> dict:
 def _known(data: dict) -> dict:
     defaults = Session()
     return {name: value for name, value in data.items() if name in SESSION_FIELDS and isinstance(value, type(getattr(defaults, name)))}
+
+
+def touches(record: Session, top: Path) -> bool:
+    """Whether the session has changed a file of the checkout rooted at `top`, not counting a worktree nested inside it."""
+    return any(Path(key).is_relative_to(top) and repo.containing(Path(key).parent) == top for key in record.originals)
+
+
+def changing(top: Path, since: float) -> set[str]:
+    """The file names, without `.json`, of the sessions whose record was saved at or after `since` (a time.time() value) and that changed a file inside `top`."""
+    folder = data_folder() / "sessions"
+    try:
+        with os.scandir(folder) as entries:
+            recent: list[os.DirEntry[str]] = [entry for entry in entries if _recent_record(entry, since)]
+    except OSError:
+        return set()
+    return {entry.name.removesuffix(".json") for entry in recent if touches(_load(folder / entry.name), top)}
+
+
+def _recent_record(entry: os.DirEntry[str], since: float) -> bool:
+    return (
+        entry.name.endswith(".json")
+        and not entry.is_symlink()
+        and entry.is_file()
+        and entry.stat().st_mtime >= since
+    )

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cat \"${CLAUDE_PLUGIN_ROOT}\"/rules/*.md",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/preloaded.py\"",
             "timeout": 10
           }
         ]
@@ -17,7 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "SUBAGENT_CONTEXT_BUDGET=250000 SUBAGENT_CONTEXT_BUDGET_HAIKU=95000 bash \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-context-budget.sh\""
+            "command": "SUBAGENT_CONTEXT_BUDGET=250000 SUBAGENT_CONTEXT_BUDGET_HAIKU=95000 python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-context-budget.py\"",
+            "timeout": 10
           }
         ]
       },
@@ -37,6 +38,46 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/spoiler-before-pr.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/productdoc-local.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-bash.py\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-files.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/unit-before-edit.py\"",
             "timeout": 10
           }
         ]

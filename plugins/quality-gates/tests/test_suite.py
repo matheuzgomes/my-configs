@@ -331,6 +331,22 @@ def test_a_changed_test_file_the_last_run_skipped_owes_a_run(project: Path):
     ]
 
 
+@pytest.mark.parametrize(
+    "edited_after_release",
+    [pytest.param(False, id="released"), pytest.param(True, id="edited_after_release")],
+)
+def test_a_released_change_owes_no_run_of_its_test_files(project: Path, *, edited_after_release: bool):
+    record = Session()
+    record.checked = {"unable": suite.MAX_UNABLE}
+    added = _edit(record, project, "tests/test_other.py", OTHER)
+    record.released.append(Violation(str(project), 1, suite.RULE, suite.MISSING, suite._debt_anchor(record.edited[MAIN])).key)
+    if edited_after_release:
+        _edit(record, project, "tests/test_other.py", OTHER + "\n")
+    _pytest_run(record, project, "tests/test_calc.py")
+    expected = [Violation(str(added), 1, suite.RULE, suite.UNRUN, "tests.test_other")] if edited_after_release else []
+    assert _owed(record, MAIN, [added]) == expected
+
+
 def test_a_changed_test_file_that_a_later_run_covered_owes_nothing(project: Path):
     record = Session()
     added = _edit(record, project, "tests/test_other.py", OTHER)

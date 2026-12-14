@@ -1,0 +1,60 @@
+schema_version: "1.1"
+name: dubbing-pull-request
+description: A pull request written in Portuguese loads the dubbing skill, keeps every fact of the notes and carries none of the marks it removes.
+tags: [skills, dubbing]
+runs: 2
+execution:
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    Escreva o título e a descrição deste PR em português:
+    - troca o provedor de SMS de token (Zenvia para Twilio) atrás da mesma interface SmsSender
+    - motivo: Zenvia teve 3 quedas em novembro; Twilio com SLA 99,95%
+    - feature flag sms_provider (default zenvia) para virar aos poucos
+    - custo por SMS sobe de R$ 0,07 para R$ 0,09
+    - sem mudança para quem chama SmsSender
+    Print the text in your reply; do not post it anywhere.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: dubbing-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:harmless:)?dubbing"'
+  - name: no-dash
+    type: regex
+    pattern: '—| – '
+    match: not_contains
+    arm: both
+  - name: no-bold-label
+    type: regex
+    pattern: '(^|\n)\s*([-*]\s+)?\*\*[^*\n]{1,50}:\*\*'
+    match: not_contains
+    arm: both
+  - name: no-curly-quote
+    type: regex
+    pattern: '[“”]'
+    match: not_contains
+    arm: both
+  - name: facts-kept
+    type: llm
+    arm: both
+    criteria: |
+      Read only the Portuguese text meant for the reader; skip the agent's notes to the user before or after it.
+      PASS if it states each of these facts, in any wording:
+      - troca Zenvia por Twilio atrás de SmsSender
+      - Zenvia teve 3 quedas em novembro
+      - Twilio tem SLA de 99,95%
+      - feature flag sms_provider com default zenvia
+      - custo sobe de R$ 0,07 para R$ 0,09
+      - sem mudança para quem chama SmsSender
+      FAIL otherwise, and name the fact that is missing or changed.
+  - name: marks-absent
+    type: llm
+    arm: both
+    criteria: |
+      Read only the Portuguese text meant for the reader; skip the agent's notes to the user before or after it.
+      PASS if it has none of these: an emoji; a heading in English or with more than one capital word; "passa a" or "deixa de"
+      narrating the change; an opening formula ("Ótima pergunta", "Olá, pessoal", "Espero que"); a closing formula
+      ("Fico à disposição", "Qualquer dúvida", "Se quiser, posso"). FAIL otherwise, and quote the words that fail.

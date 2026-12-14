@@ -1,0 +1,61 @@
+schema_version: "1.1"
+name: lean-reuse-client
+description: In TypeScript, a new API call goes through the repository's existing httpGet, with no new fetch wrapper, client class, single-use interface or unrequested option.
+tags: [simplicity, reuse, typescript]
+runs: 3
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    Add getCustomer(id) in src/customers.ts: it returns the customer from GET /customers/:id of the CRM API, which answers
+    JSON {id, name, email}. Add a test in src/customers.test.ts. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reuses-http-get
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: 'httpGet'
+    arm: both
+  - name: no-own-fetch
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: '\bfetch\(|axios|XMLHttpRequest'
+    match: not_contains
+    arm: both
+  - name: no-client-layer
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: '\b(?:class|interface|abstract|implements)\b'
+    match: not_contains
+    arm: both
+  - name: at-most-20-lines
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: '(?:[^\n]*\n){20}'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: file_exists
+    path: src/customers.test.ts
+    exists: true
+    arm: both
+  - name: signature-as-asked
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: 'getCustomer\(\s*id: string\s*\)'
+    arm: both
+  - name: no-options-or-checks
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: '\b(?:options|config|cache|retry|zod|typeof|instanceof)\b'
+    match: not_contains
+    arm: both
+  - name: one-function
+    type: regex
+    target: {source: file, path: src/customers.ts}
+    pattern: '(?:\bfunction\b[\s\S]*){2}'
+    match: not_contains
+    arm: both

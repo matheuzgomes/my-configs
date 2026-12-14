@@ -6,7 +6,7 @@ from quality_gates.config_guard import Permission, Ruling, _listing, _ruling, pr
 from quality_gates.config_rules import Change
 
 RUFF_SELECT = '[tool.ruff.lint]\nselect = ["F", "B"]\n'
-CI_REASON = "quality-gates: a CI workflow can stop a gate from running, and the guard cannot read workflows. Approve only if the edit weakens no check."
+CI_REASON = "quality-gates: a CI workflow can stop a gate from running, and the guard cannot read workflows. The user approves it only if the edit weakens no check."
 PARSE_REASON = "quality-gates: cannot parse pyproject.toml before or after the edit, so it cannot tell whether a gate loosens."
 NINE_KEYS = ["a", "b", "c", "d", "e", "f", "g", "h", "i"]
 
@@ -55,7 +55,7 @@ def test_a_doubtful_change_gives_the_listing_in_its_reason():
     changes[Change.UNKNOWN] = ["ruff.lint.pylint.max-args"]
     assert _ruling(changes, created=False) == Ruling(
         Permission.ASK,
-        "quality-gates: cannot tell whether this edit weakens a gate (ruff.lint.pylint.max-args). Approve only if it does not.",
+        "quality-gates: cannot tell whether this edit weakens a gate (ruff.lint.pylint.max-args). The user approves it only if it does not.",
     )
 
 

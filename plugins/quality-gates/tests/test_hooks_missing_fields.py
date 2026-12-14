@@ -33,5 +33,4 @@ def test_trace_takes_a_missing_command_as_no_command(repository: Path, monkeypat
         raise AssertionError("a missing command must not reach the repository lookup")
 
     monkeypatch.setattr(trace, "_repository", refuse)
-    assert trace.guard(None, str(repository)) is None
     assert trace.published(None, str(repository), PULL_URL) is None

@@ -155,6 +155,21 @@ def test_a_server_that_closes_without_a_status_byte_leaves_the_output_to_the_fal
     assert done.stdout == PAYLOAD.encode()
 
 
+def test_a_change_made_as_the_socket_appears_still_closes_the_server(client: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = make_root(tmp_path)
+    bind = server._bind
+
+    def bind_then_change(path: Path) -> socket.socket | None:
+        listener = bind(path)
+        (root / "quality_gates" / "a.py").write_text("A = 12345\n", encoding="utf-8")
+        return listener
+
+    monkeypatch.setattr(server, "_bind", bind_then_change)
+    with running(root, tmp_path / "data") as socket_path:
+        done = run_client(client, socket_path, ECHO, "user-prompt", PAYLOAD)
+    assert done.stdout == PAYLOAD.encode()
+
+
 def test_the_reply_carries_the_environment_and_working_directory_of_the_event(client: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("X", "a")
     monkeypatch.chdir(tmp_path)

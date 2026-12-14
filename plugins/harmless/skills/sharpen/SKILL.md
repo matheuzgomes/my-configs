@@ -1,6 +1,6 @@
 ---
 name: sharpen
-description: Deepen a prompt without widening it, then rewrite it to ask for what a top professional would do.
+description: Deepens a prompt without widening it, naming what a top professional would add, the raw material, the methods and an outside check, then rewrites the prompt to ask for them. Use when the user wants a prompt or task request made more rigorous before it runs.
 disable-model-invocation: true
 argument-hint: [the prompt to deepen]
 ---

@@ -1,6 +1,6 @@
 # Explore agents
 
-Explore through a subagent whenever the answer needs a search across the repository or more than three files read. This is a standing order to spawn it. Reading one file whose path is known stays in the main chat.
+Explore through a subagent when the answer needs a sweep whose reading the main chat will not use again: a search across the repository with no known path, or many files read for one fact each. The subagent runs on a cheaper model and returns the conclusion, so the file contents stay out of the main chat's context. Read in the main chat when the paths are known, when the answer needs the exact text, or when the files are the ones about to be edited. For those sweeps, this rule is the user's standing request to spawn the Explore.
 
 Every Agent call with `subagent_type: Explore` passes `model` and `effort` explicitly, in every project:
 
@@ -8,9 +8,9 @@ Every Agent call with `subagent_type: Explore` passes `model` and `effort` expli
 |---|---|---|
 | Pure locate: find files, routes, callers, list occurrences | haiku | low |
 | Trace a flow, gather conventions or patterns to copy | sonnet | medium |
-| The conclusion becomes a decision: SQL semantics, how auth treats each token, rule equivalence | sonnet | high |
+| Audit a whole repository | sonnet | high |
 
-Never run Explore on Opus. The Explore only reads and summarizes; the main chat keeps the judgment.
+Explore runs on Haiku or Sonnet only: the hook denies any other model. The Explore only reads and summarizes; the main chat keeps the judgment.
 
 # Implementation agents
 

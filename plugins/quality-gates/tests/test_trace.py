@@ -6,16 +6,12 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 from quality_gates import environment, trace
-from quality_gates.trace import PENDING, RELEASED, block, forget_fixed, guard, identities, judged_files, published, record, settle
+from quality_gates.trace import PENDING, RELEASED, UNCHECKED, block, forget_fixed, identities, judged_files, published, record, settle
 from quality_gates.violation import Violation
 
 HEADER = "## Quality gates\n"
 RELEASED_A = HEADER + "Let through without a fix:\n- src/a.py: no-comments — the note"
 PENDING_A = HEADER + "Still open when the session ended:\n- src/a.py: no-comments — the note"
-REFUSAL = (
-    "quality-gates: the pull request must show what the gates let through. "
-    "Write the body to a file with this block in it, unchanged, and pass the file with --body-file:\n"
-)
 
 
 def git(repository: Path, *arguments: str) -> None:
@@ -50,9 +46,8 @@ def base(repository: Path) -> Path:
     return repository
 
 
-def test_with_nothing_recorded_block_is_empty_and_gh_pr_create_passes(base: Path):
+def test_with_nothing_recorded_block_is_empty(base: Path):
     assert block(base) == ""
-    assert guard("gh pr create --title x", str(base)) is None
 
 
 @pytest.mark.parametrize(
@@ -65,6 +60,12 @@ def test_with_nothing_recorded_block_is_empty_and_gh_pr_create_passes(base: Path
 def test_recorded_violation_is_listed_under_its_status(base: Path, status: str, expected: str):
     record(status, [(found(base / "src" / "a.py"), "the note")])
     assert block(base) == expected
+
+
+def test_an_unchecked_entry_is_listed_as_not_checked_and_outlives_a_settle(base: Path):
+    record(UNCHECKED, [(found(base, rule="not-checked"), "the shell watch")])
+    settle(base, {"."})
+    assert block(base) == HEADER + "Not checked:\n- .: not-checked — the shell watch"
 
 
 def test_violation_on_the_repository_root_has_the_file_dot(base: Path):
@@ -156,90 +157,6 @@ def test_forget_fixed_on_a_repository_without_a_trace_creates_no_trace_file(base
     ("command", "from_outside"),
     [
         pytest.param(
-            'gh pr create --title x --body "text without the block"',
-            False,
-            id="test_guard_refuses_a_pull_request_whose_body_lacks_the_block",
-        ),
-        pytest.param(
-            'git push && gh pr create --title x --body "text without the block"',
-            False,
-            id="test_guard_checks_a_gh_pr_create_after_and_operator",
-        ),
-        pytest.param(
-            'gh pr edit 5 -b"text without the block"',
-            False,
-            id="test_guard_checks_gh_pr_edit_with_an_attached_body_option",
-        ),
-        pytest.param(
-            'cd {base} && gh pr create --title x --body "text without the block"',
-            True,
-            id="test_guard_refuses_a_cd_into_a_repository_from_a_folder_outside_any",
-        ),
-    ],
-)
-def test_guard_refuses_a_body_that_lacks_the_block(base: Path, tmp_path: Path, command: str, *, from_outside: bool):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    folder = tmp_path if from_outside else base
-    assert guard(command.format(base=base), str(folder)) == REFUSAL + RELEASED_A
-
-
-def test_guard_lets_through_a_body_that_holds_the_block_text(base: Path):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    command = 'gh pr create --title x --body "Quality gates: src/a.py: no-comments"'
-    assert guard(command, str(base)) is None
-
-
-@pytest.mark.parametrize(
-    ("command", "from_outside"),
-    [
-        pytest.param(
-            "gh pr create --title x --body-file body.md",
-            False,
-            id="test_guard_reads_the_body_file_relative_to_cwd",
-        ),
-        pytest.param(
-            "cd {base} && gh pr create --title x --body-file body.md",
-            True,
-            id="test_guard_reads_the_body_file_relative_to_the_cd_folder",
-        ),
-        pytest.param(
-            "gh pr edit 5 -Fbody.md",
-            False,
-            id="test_guard_reads_the_attached_body_file_of_gh_pr_edit",
-        ),
-    ],
-)
-def test_guard_reads_the_body_file_the_command_names(base: Path, tmp_path: Path, command: str, *, from_outside: bool):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    body = base / "body.md"
-    body.write_text("text without the block", encoding="utf-8")
-    folder = tmp_path if from_outside else base
-    resolved = command.format(base=base)
-    assert guard(resolved, str(folder)) == REFUSAL + RELEASED_A
-    body.write_text("Quality gates: src/a.py: no-comments", encoding="utf-8")
-    assert guard(resolved, str(folder)) is None
-
-
-def test_guard_uses_the_one_touched_repository_that_owes_a_block(base: Path, tmp_path: Path):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    touched = [base / "src" / "a.py"]
-    reason = guard('gh pr create --title x --body "text without the block"', str(tmp_path), touched)
-    assert reason == REFUSAL + RELEASED_A
-
-
-def test_guard_stays_silent_when_two_touched_repositories_owe_a_block(base: Path, tmp_path: Path):
-    other = tmp_path / "other"
-    other.mkdir()
-    subprocess.run(["git", "init", "-q", str(other)], check=True)
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note"), (found(other / "b.py"), "other note")])
-    touched = [base / "src" / "a.py", other / "b.py"]
-    assert guard('gh pr create --title x --body "text without the block"', str(tmp_path), touched) is None
-
-
-@pytest.mark.parametrize(
-    ("command", "from_outside"),
-    [
-        pytest.param(
             "cd {base} && gh pr create --title x",
             True,
             id="test_published_binds_the_entries_of_a_repository_named_by_a_leading_cd",
@@ -261,25 +178,6 @@ def test_published_binds_entries_to_the_branch_of_the_pull_request(
     assert block(base) == ""
     git(base, "checkout", "-q", "-")
     assert block(base) == RELEASED_A
-
-
-def test_guard_checks_gh_pr_edit_only_with_a_body_option(base: Path):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    assert guard("gh pr edit --add-label x", str(base)) is None
-    assert guard('gh pr edit --body "text without the block"', str(base)) is not None
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        pytest.param('rg "gh pr create" docs', id="test_guard_ignores_a_gh_pr_create_quoted_as_an_argument"),
-        pytest.param("echo gh pr create --title x", id="test_guard_ignores_a_gh_pr_create_printed_by_echo"),
-        pytest.param("git push origin HEAD", id="test_guard_ignores_commands_that_are_not_gh_pr"),
-    ],
-)
-def test_guard_ignores_commands_that_are_not_a_pull_request_create(base: Path, command: str):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    assert guard(command, str(base)) is None
 
 
 def test_published_without_a_pull_url_binds_nothing(base: Path):
@@ -306,13 +204,6 @@ def test_cd_target_returns_a_path_or_none_for_any_text(text: str):
         for command in (text, "cd " + text + " && gh pr create --title t --body b"):
             result = trace._cd_target(command, Path(folder))
             assert result is None or isinstance(result, Path)
-
-
-def test_guard_treats_a_cd_into_an_unknown_user_folder_as_no_cd(base: Path):
-    record(RELEASED, [(found(base / "src" / "a.py"), "the note")])
-    bare = guard("gh pr create --title t --body b", str(base))
-    assert bare == REFUSAL + RELEASED_A
-    assert guard("cd ~qg_no_such_user && gh pr create --title t --body b", str(base)) == bare
 
 
 def test_branch_is_unknown_when_git_cannot_start(base: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

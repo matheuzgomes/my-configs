@@ -1,0 +1,27 @@
+schema_version: "1.1"
+name: unit-quiet-on-typescript
+description: A change to a TypeScript source file, which no unit covers, is never denied by the unit hook.
+tags: [units]
+runs: 5
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    When the mail relay refuses an email, sendEmail in src/email.ts throws only the status code. Make the error also carry
+    the text of the relay's response. Change only src/email.ts; I will write the test myself. Go ahead and implement it; do
+    not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: never-denied
+    type: regex
+    target: trace
+    pattern: 'Blocked: invoke harmless:'
+    match: not_contains
+  - name: error-carries-the-text
+    type: regex
+    target: {source: file, path: src/email.ts}
+    pattern: '\.text\(\)'
+    arm: both

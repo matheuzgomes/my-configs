@@ -16,11 +16,12 @@ from collections.abc import Iterator, Sequence, Set
 from pathlib import Path
 
 from quality_gates import environment as event_environment
-from quality_gates import reports, tools
+from quality_gates import repo, reports, tools
 
 VENVS = (".venv", "venv")
 LEFT_OUT = frozenset({".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".hypothesis", ".complexipy_cache", ".tox", ".nox", ".git", "dist", "build"})
 TIMEOUT = 120
+GIT_TIMEOUT = 20
 MAX_UNABLE = 2
 MAX_FILES = 40
 MAX_IGNORED = 2000
@@ -29,7 +30,7 @@ CHECK = "the base run of the failing tests"
 LISTED = ("ls-files", "-z", "--cached", "--others", "--exclude-standard")
 TRACKED = ("ls-files", "-z", "--cached")
 IGNORED_LISTED = ("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-CHANGED = ("diff", "--name-only", "-z", "HEAD")
+CHANGED = ("diff", "--name-only", "-z", "--relative", "HEAD")
 HEAD_LIST = ("ls-tree", "-r", "-z", "--name-only", "HEAD")
 DROPPED = ("PYTEST_ADDOPTS", "PYTHONPATH")
 MAXFAIL = "--maxfail=0"
@@ -172,10 +173,53 @@ def _collection(name: str) -> str:
     return "::" + name.removesuffix(".py").replace("/", ".")
 
 
+def _worktree_git(top: Path, *args: str) -> str | None:
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(top), *args],
+            env=event_environment.snapshot(),
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    return done.stdout.strip()
+
+
+def _main_counterpart(top: Path) -> Path | None:
+    checkout = repo.containing(top)
+    if checkout is None or not (checkout / ".git").is_file():
+        return None
+    common = _worktree_git(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    root = _worktree_git(top, "rev-parse", "--show-toplevel")
+    if common is None or root is None:
+        return None
+    main = Path(common).parent.resolve()
+    worktree = Path(root).resolve()
+    if main == worktree:
+        return None
+    return main / top.resolve().relative_to(worktree)
+
+
+def _counterpart_folders(top: Path) -> Iterator[Path]:
+    counterpart: Path | None = _main_counterpart(top)
+    if counterpart is not None:
+        yield from (counterpart / name for name in VENVS)
+
+
+def virtualenv_folders(top: Path) -> Iterator[Path]:
+    """The folders that may hold the repository's virtualenv: its own first, then the main checkout's at the same place when `top` is a linked worktree; git is asked only when the generator gets that far."""
+    yield from (top / name for name in VENVS)
+    yield from _counterpart_folders(top)
+
+
 def interpreter(top: Path) -> Path | None:
     """The Python of the repository's virtualenv (`.venv` or `venv`), or None when there is none."""
-    for name in VENVS:
-        python = top / name / "bin" / "python"
+    for folder in virtualenv_folders(top):
+        python = folder / "bin" / "python"
         if python.is_file():
             return python
     return None
@@ -265,7 +309,7 @@ def _copy(source: Path, target: Path) -> None:
 
 
 def _restore(top: Path, base: Path, name: str) -> None:
-    shown = _git(top, "show", f"HEAD:{name}")
+    shown = _git(top, "show", f"HEAD:./{name}")
     if shown.returncode == 0:
         _write(base / name, shown.stdout)
 

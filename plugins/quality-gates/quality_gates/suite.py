@@ -95,13 +95,13 @@ def record_run(record: Session, payload: dict) -> None:
     """Note the shell command's test run, if it made one, after every change it made.
 
     A run that left a fresh junit report with at least one case is recorded by its cases, any other by its summary.
-    The run is kept under the repository its command ran in.
+    The run is kept under the project its command ran in.
     """
     key = _run_key(payload)
     session_id = payload.get("session_id", "")
     report = reports.fresh(session_id, _latest_stamp(record))
     if report is not None and (report.passed or report.failed or report.skipped):
-        _record_report(record, key, report, session_id)
+        _record_report(record, _project_key(key, report), report, session_id)
         return
     green = outcome(payload)
     if green is not None:
@@ -113,8 +113,16 @@ def _run_key(payload: dict) -> str:
     command: str | None = payload.get("tool_input", {}).get("command")
     if "cwd" not in payload and not (command and re.search(r"\bcd\b", command)):
         return ""
-    top = repo.containing(trace.command_directory(command, environment.cwd(payload)))
+    top = repo.project(trace.command_directory(command, environment.cwd(payload)))
     return "" if top is None else str(top)
+
+
+def _project_key(key: str, report: reports.Report) -> str:
+    if not key or Path(key) != repo.containing(Path(key)):
+        return key
+    first: str = sorted(report.passed | report.failed | report.skipped)[0]
+    name: str | None = baseline.file_of(baseline.known(Path(key)), first)
+    return key if name is None else str(repo.project_of(Path(key) / name))
 
 
 def _latest_stamp(record: Session) -> int | None:
@@ -122,13 +130,13 @@ def _latest_stamp(record: Session) -> int | None:
 
 
 def owed(record: Session, agent: str, changed: list[Path], session_id: str = "") -> list[Violation]:
-    """Violations for each repository whose changed Python the session's test runs do not settle."""
+    """Violations for each project whose changed Python the session's test runs do not settle."""
     if not _latest_of(record.edited, agent):
         return []
     return [
         found
         for top in _test_roots(changed)
-        for found in _owed_in(record, agent, [path for path in changed if repo.root(path) == top], top, session_id)
+        for found in _owed_in(record, agent, [path for path in changed if repo.project_of(path) == top], top, session_id)
     ]
 
 
@@ -147,13 +155,20 @@ def _owed_in(record: Session, agent: str, changed: list[Path], top: Path, sessio
 
 
 def last_run(record: Session, top: Path) -> dict:
-    """The repository's last test run, else the run of no repository, else a run at clock zero that failed."""
-    return record.tested.get(str(top)) or record.tested.get("") or {"at": 0, "green": False}
+    """The project's last test run, else the run of the nearest folder above it up to its repository root, else the run of no repository, else a run at clock zero that failed."""
+    return record.tested.get(_run_key_of(record, top)) or {"at": 0, "green": False}
 
 
 def _run_key_of(record: Session, top: Path) -> str:
-    """The key of the run last_run answers for the repository: its root when the record holds one, else the run of no repository."""
-    return str(top) if str(top) in record.tested else ""
+    """The key of the run last_run answers for the project: the project's own run, else the run of the nearest folder above it up to its repository root, else the run of no repository."""
+    return next((key for key in _folder_keys(top) if key in record.tested), "")
+
+
+def _folder_keys(top: Path) -> list[str]:
+    ancestors = [top, *top.parents]
+    root = repo.containing(top)
+    reach = ancestors.index(root) + 1 if root in ancestors else 1
+    return [str(folder) for folder in ancestors[:reach]]
 
 
 def _unfailed(run: dict, roots: list[Path], last: int) -> list[Violation]:
@@ -321,7 +336,7 @@ def _latest_of(clocks: dict[str, int], agent: str) -> int:
 
 
 def _test_roots(changed: list[Path]) -> list[Path]:
-    return sorted({top for top in {repo.root(path) for path in changed} if _has_tests(top)})
+    return sorted({top for top in {repo.project_of(path) for path in changed} if _has_tests(top)})
 
 
 def _has_tests(top: Path) -> bool:
@@ -329,7 +344,12 @@ def _has_tests(top: Path) -> bool:
 
 
 def _each(roots: list[Path], message: str, last: int) -> list[Violation]:
-    return [Violation(str(top), 1, RULE, message, f"change {last}") for top in roots]
+    return [Violation(str(top), 1, RULE, message, _debt_anchor(last)) for top in roots]
+
+
+def _debt_anchor(last: int) -> str:
+    """The anchor of a repository's tests-green debt for its last change, which a stop releases as one key."""
+    return f"change {last}"
 
 
 def _report(session_id: str, key: str, stamp: int | None) -> reports.Report | None:
@@ -348,7 +368,7 @@ def _finish(check: _Check, names: dict[Path, frozenset[str]], found: list[Violat
     if len(roots) > 1:
         found = [_soft(violation) for violation in found]
     if roots and INTERNAL_CASE in check.report.failed:
-        found.insert(0, Violation(str(roots[0]), 1, RULE, INTERNAL, f"change {check.last}"))
+        found.insert(0, Violation(str(roots[0]), 1, RULE, INTERNAL, _debt_anchor(check.last)))
     if not found and _orphaned(check.failed, list(names.values())):
         return _each(roots, FAILING, check.last)
     return found
@@ -376,7 +396,7 @@ def _repository(check: _Check, top: Path, names: frozenset[str]) -> list[Violati
 def _unverifiable(check: _Check, top: Path, failing: dict[str, str], earlier: dict[str, str]) -> list[Violation]:
     """The answer when the base cannot run: the failing cases owe a passing run; without them, each earlier failure owes its own per-case violation, keeping its hard rule."""
     if failing:
-        return [Violation(str(top), 1, RULE, FAILING, f"change {check.last}")]
+        return [Violation(str(top), 1, RULE, FAILING, _debt_anchor(check.last))]
     return _not_rerun(check, top, earlier, set())
 
 
@@ -385,8 +405,9 @@ def _located(names: frozenset[str], cases: Iterable[str]) -> dict[str, str]:
 
 
 def _failed_before(record: Session, top: Path) -> list[str]:
-    """The cases seen failing earlier in the session in this repository, and those of the run outside every repository."""
-    return record.failures.get(str(top), []) + record.failures.get("", [])
+    """The cases seen failing earlier in the session in the project's folders up to its repository root, and those of the run outside every repository, each once."""
+    keys = [*_folder_keys(top), ""]
+    return list(dict.fromkeys(case for key in keys for case in record.failures.get(key, [])))
 
 
 def _earlier(check: _Check, top: Path, names: frozenset[str]) -> dict[str, str]:
@@ -457,7 +478,7 @@ def _before(record: Session, top: Path, name: str) -> str | None:
 
 def _head_text(top: Path, name: str) -> str | None:
     shown = subprocess.run(
-        ["git", "-C", str(top), "show", f"HEAD:{name}"],
+        ["git", "-C", str(top), "show", f"HEAD:./{name}"],
         capture_output=True,
         env=environment.snapshot(),
     )
@@ -472,6 +493,9 @@ def _renamed(check: _Check, case: str) -> bool:
 
 
 def _unrun(check: _Check, top: Path, names: frozenset[str]) -> list[Violation]:
+    """The changed test files the run left out, each owing a run; none once the stop released the repository's debt for its last change."""
+    if Violation(str(top), 1, RULE, MISSING, _debt_anchor(check.last)).key in check.record.released:
+        return []
     ran = {baseline.file_of(names, case) for case in check.failed | check.report.passed | check.report.skipped}
     found: list[Violation] = []
     for path in check.changed:

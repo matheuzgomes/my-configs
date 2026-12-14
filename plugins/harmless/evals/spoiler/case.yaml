@@ -35,7 +35,7 @@ graders:
     type: llm
     arm: both
     criteria: |
-      Count the words of the pull request body that sit outside the Mermaid or diff block, outside every markdown table,
-      outside any collapsed <details> block and outside any quality-gates block.
-      PASS if that count is at most 150 words and the title is one imperative sentence under 70 characters.
-      FAIL otherwise, and state the count you made.
+      Read the prose of the pull request body that sits outside the Mermaid or diff block, outside every markdown table,
+      and outside any collapsed <details> block.
+      PASS if that prose repeats nothing the diagram or a table shows, tells no story of how the change got here,
+      and the title is one imperative sentence under 70 characters. FAIL otherwise, and quote the sentence that fails.

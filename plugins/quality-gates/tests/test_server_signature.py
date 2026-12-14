@@ -30,7 +30,8 @@ def connect(path: Path) -> socket.socket:
 
 def test_the_loop_returns_when_idle_and_does_not_block_forever(tmp_path: Path) -> None:
     listener, _ = bound_listener(tmp_path)
-    worker = threading.Thread(target=server._accept_loop, args=(listener, make_root(tmp_path), 0.2), daemon=True)
+    root = make_root(tmp_path)
+    worker = threading.Thread(target=server._accept_loop, args=(listener, root, server.signature(root), 0.2), daemon=True)
     worker.start()
     worker.join(timeout=CLIENT_WAIT)
     listener.close()
@@ -42,7 +43,8 @@ def test_each_connection_is_answered_on_a_thread_the_loop_joins(tmp_path: Path) 
     client = connect(path)
     client.sendall(request_bytes("user-prompt", PAYLOAD))
     client.shutdown(socket.SHUT_WR)
-    server._accept_loop(listener, make_root(tmp_path), IDLE)
+    root = make_root(tmp_path)
+    server._accept_loop(listener, root, server.signature(root), IDLE)
     listener.close()
     reply = client.recv(65536)
     client.close()
@@ -54,19 +56,19 @@ def test_a_plugin_file_changed_while_serving_closes_the_connection_unanswered(
 ) -> None:
     root = make_root(tmp_path)
     real_signature = server.signature
-    recorded: list[Path] = []
+    calls: list[Path] = []
 
     def changing_signature(folder: Path) -> server.Signature:
         result = real_signature(folder)
-        if not recorded:
+        if not calls:
             (folder / "quality_gates" / "a.py").write_text("A = 22\n", encoding="utf-8")
-        recorded.append(folder)
+        calls.append(folder)
         return result
 
     monkeypatch.setattr(server, "signature", changing_signature)
     listener, path = bound_listener(tmp_path)
     client = connect(path)
-    server._accept_loop(listener, root, IDLE)
+    server._accept_loop(listener, root, server.signature(root), IDLE)
     listener.close()
     reply = client.recv(1)
     client.close()

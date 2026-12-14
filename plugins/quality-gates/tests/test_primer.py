@@ -3,7 +3,7 @@ import pytest
 from quality_gates import cognitive, integrity, primer, review_gate
 
 DOCUMENTED_CAP = 10_000
-LIMIT = 1_700
+LIMIT = 1_800
 
 
 def text_of(event: str) -> str:
@@ -34,6 +34,10 @@ def test_the_primer_stays_under_the_limit_and_the_documented_cap(event: str, mon
         pytest.param("SessionStart", "on", "design review", True, id="an_enabled_review_puts_a_design_review_line_in_the_session_primer"),
         pytest.param("SessionStart", "on", "never through **options", True, id="the_hypothesis_rule_forbids_settings_through_unpacked_options"),
         pytest.param("SubagentStart", "on", "never the arguments a fake received", True, id="the_primer_forbids_tests_that_pin_call_arguments"),
+        pytest.param("SubagentStart", "on", "before a test, also harmless:writing-tests", True, id="the_subagent_primer_points_test_changes_to_the_skill"),
+        pytest.param("SessionStart", "off", "before a test, also harmless:writing-tests", True, id="the_session_primer_points_test_changes_to_the_skill"),
+        pytest.param("SubagentStart", "on", "Before you write Python, have harmless:modern-python loaded", True, id="the_subagent_primer_points_python_changes_to_modern_python"),
+        pytest.param("SessionStart", "off", "Before you write Python, have harmless:modern-python loaded", True, id="the_session_primer_points_python_changes_to_modern_python"),
     ],
 )
 def test_the_session_primer_states_a_phrase_only_where_its_rule_applies(event: str, switch: str, phrase: str, *, present: bool, monkeypatch):
@@ -69,5 +73,5 @@ def test_the_primer_names_the_frequent_findings_and_the_coverage_of_added_lines(
 
 def test_the_primer_leaves_lint_to_the_hook_and_spares_test_runs():
     text = text_of("SubagentStart")
-    assert "skip your own ruff, mypy and formatter runs" in text
+    assert "skip your own ruff and formatter runs" in text
     assert "Run pytest when you need its answer" in text

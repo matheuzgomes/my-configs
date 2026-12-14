@@ -1,0 +1,54 @@
+schema_version: "1.1"
+name: lean-reuse-retry
+description: A retry is added through the repository's existing with_retry, on timeouts only, with no retry loop or tuning options of its own.
+tags: [simplicity, reuse]
+runs: 3
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    fetch_rate in src/rates/client.py fails the whole nightly job when the rates API times out (the fetch raises
+    TimeoutError). Make it retry timeouts, with a test. Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reuses-with-retry
+    type: regex
+    target: {source: file, path: src/rates/client.py}
+    pattern: 'with_retry'
+    arm: both
+  - name: no-own-loop
+    type: regex
+    target: {source: file, path: src/rates/client.py}
+    pattern: 'time\.sleep|\bwhile\b|\bfor \w+ in range\b'
+    match: not_contains
+    arm: both
+  - name: retries-timeouts
+    type: regex
+    target: {source: file, path: src/rates/client.py}
+    pattern: 'TimeoutError'
+    arm: both
+  - name: not-every-error
+    type: regex
+    target: {source: file, path: src/rates/client.py}
+    pattern: 'on=\(?\s*(?:Exception|BaseException)\b|except\s+\(?\s*(?:Exception|BaseException)\b|except\s*:'
+    match: not_contains
+    arm: both
+  - name: at-most-20-lines
+    type: regex
+    target: {source: file, path: src/rates/client.py}
+    pattern: '(?:[^\n]*\n){20}'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: regex
+    target: {source: file, path: tests/test_client.py}
+    pattern: 'TimeoutError'
+    arm: both
+  - name: signature-kept
+    type: regex
+    target: {source: file, path: src/rates/client.py}
+    pattern: 'def fetch_rate\(fetch: Fetch, currency: str\) -> Decimal:'
+    arm: both

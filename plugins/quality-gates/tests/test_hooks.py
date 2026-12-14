@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import hook as hook_script
-from quality_gates import client_build, hooks, primer, runtime, suite, working_run
+from quality_gates import client_build, hooks, primer, runtime, suite, trace, working_run
 from quality_gates.state import Session
 from quality_gates.stop_policy import Verdict, decide
 
@@ -129,14 +129,32 @@ def test_the_second_stop_releases_and_logs_and_the_release_holds(repository: Pat
     assert answers[0]["decision"] == "block"
     assert answers[0]["reason"].startswith("quality-gates blocked this stop:\n")
     assert answers[0]["reason"].endswith(
-        "Fix each one. If one cannot be fixed, end your reply with one line per violation, "
-        "`path: rule: why it stays`; the next stop lets it through and the pull request will show that line."
+        "Fix each one. When the task is done and one still cannot be fixed, end your reply with one line per violation, "
+        "`path: rule: why it stays`; the next stop lets it through. "
+        "While the task still has steps left, keep working: the next stop asks again."
     )
     assert "systemMessage" in answers[1]
     logged = [json.loads(line) for line in (plugin_data / "released.jsonl").read_text().splitlines()]
     assert [(entry["rule"], entry["justification"]) for entry in logged] == [("no-comments", "the client asked for it")]
     assert stop() is None
     assert edit(path, COMMENTED, COMMENTED + "\n\nVALUE = 1\n") is None
+
+
+def test_a_stop_with_no_change_since_the_last_allowed_one_skips_the_judgment(repository: Path):
+    path = repository / "src" / "m.py"
+    edit(path, None, CLEAN)
+    assert stop() is None
+    path.write_text(COMMENTED, encoding="utf-8")
+    assert stop() is None
+
+
+def test_a_change_after_an_allowed_stop_is_judged_again(repository: Path):
+    path = repository / "src" / "m.py"
+    edit(path, None, CLEAN)
+    assert stop() is None
+    path.write_text(COMMENTED, encoding="utf-8")
+    edit(repository / "src" / "other.py", None, CLEAN)
+    assert stop()["decision"] == "block"
 
 
 def test_a_subagent_answers_only_for_its_own_files(repository: Path):
@@ -297,10 +315,50 @@ def test_a_crash_asks_the_user_before_a_tool_call_and_passes_any_other_event(
     monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
     hook_script.main()
     answer = json.loads(capsys.readouterr().out)
-    outcome = "the action waits for your approval" if asks else "this event passed without checking"
+    outcome = "the action needs the user's approval" if asks else "this event passed without checking"
     assert f"quality-gates crashed on {event} (RuntimeError: boom), so {outcome}; " in answer["systemMessage"]
     decision = {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": answer["systemMessage"]}
     assert answer.get("hookSpecificOutput") == (decision if asks else None)
+
+
+def crash_on(event: str, payload: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    def boom(_payload: dict) -> dict | None:
+        raise RuntimeError("boom")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(hook_script, "newer_python", lambda: None)
+        patched.setitem(hooks.HANDLERS, event, boom)
+        patched.setattr(sys, "argv", ["hook.py", event])
+        patched.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+        hook_script.main()
+    capsys.readouterr()
+
+
+def test_a_file_whose_post_edit_crashed_is_judged_at_the_stop(
+    repository: Path, plugin_data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = repository / "src" / "m.py"
+    path.write_text(COMMENTED, encoding="utf-8")
+    crash_on("post-edit", edit_payload(path, None, COMMENTED), monkeypatch, capsys)
+    assert "no-comments" in stop()["reason"]
+
+
+def test_a_crash_on_a_shell_command_is_listed_as_not_checked(
+    repository: Path, plugin_data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    crash_on("post-bash", {"session_id": "s1", "cwd": str(repository), "tool_input": {"command": "make"}}, monkeypatch, capsys)
+    assert trace.block(repository) == "## Quality gates\nNot checked:\n- .: not-checked — quality-gates crashed on post-bash (RuntimeError)"
+
+
+def test_a_failure_while_recording_a_crash_is_logged(
+    repository: Path, plugin_data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(_event: str, _payload: dict, _note: str) -> None:
+        raise ValueError("the record broke")
+
+    monkeypatch.setattr(hooks, "after_crash", broken)
+    crash_on("post-bash", {"session_id": "s1", "cwd": str(repository), "tool_input": {"command": "make"}}, monkeypatch, capsys)
+    assert "the record broke" in (plugin_data / "errors.log").read_text(encoding="utf-8")
 
 
 def test_a_handover_child_that_exits_non_zero_is_reported(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
@@ -375,6 +433,14 @@ def test_an_edit_is_counted_as_a_change_of_its_repository(repository: Path, plug
     edit(repository / "src" / "m.py", None, CLEAN)
     session = json.loads((plugin_data / "sessions" / "s1.json").read_text(encoding="utf-8"))
     assert session["edited_in"] == {str(repository): {"main": 1}}
+
+
+def test_an_edit_inside_a_project_folder_is_counted_as_a_change_of_that_project(repository: Path, plugin_data: Path):
+    (repository / "pkg").mkdir()
+    (repository / "pkg" / "pyproject.toml").write_text("[project]\nname = 'pkg'\n", encoding="utf-8")
+    edit(repository / "pkg" / "m.py", None, CLEAN)
+    session = json.loads((plugin_data / "sessions" / "s1.json").read_text(encoding="utf-8"))
+    assert session["edited_in"] == {str(repository / "pkg"): {"main": 1}}
 
 
 def quiet_user_prompt(payload: dict) -> None:

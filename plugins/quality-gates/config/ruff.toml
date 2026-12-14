@@ -2,7 +2,7 @@
 # A repository's own ruff config also runs; the gate reports the union, so this file never loosens it.
 # Only correctness, security and readability: formatting, naming and pyupgrade stay with each repository,
 # except UP012 and UP015: an argument equal to its default is a part no test can observe.
-# Limits come from the per-function distribution measured over a set of production Python repositories (p95 to p99).
+# Limits come from the per-function distribution measured over the Azos repositories (p95 to p99).
 
 [lint]
 select = [

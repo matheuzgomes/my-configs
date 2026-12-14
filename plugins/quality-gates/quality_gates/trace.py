@@ -1,9 +1,10 @@
-"""The violations a session let through or left open, kept per repository until a pull request shows them."""
+"""The violations a session let through or left open, kept per repository until a pull request is opened."""
 
 import fcntl
 import hashlib
 import json
 import re
+import shlex
 import subprocess
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -15,6 +16,8 @@ from quality_gates.violation import Violation
 
 RELEASED = "released"
 PENDING = "pending"
+UNCHECKED = "unchecked"
+NOT_CHECKED_RULE = "not-checked"
 NOTE_LIMIT = 200
 DIGEST_LENGTH = 16
 UNKNOWN_BRANCH = "HEAD"
@@ -22,16 +25,11 @@ ENTRY_KEYS = frozenset(("file", "rule", "anchor", "note", "kind", "branch"))
 HEADING = "## Quality gates"
 RELEASED_TITLE = "Let through without a fix:"
 PENDING_TITLE = "Still open when the session ended:"
-REFUSAL = (
-    "quality-gates: the pull request must show what the gates let through. "
-    "Write the body to a file with this block in it, unchanged, and pass the file with --body-file:\n"
-)
-COMMAND_START = r"(?:^|[;&|(\n])\s*"
+UNCHECKED_TITLE = "Not checked:"
+COMMAND_START = r"(?:^|[;&|(\n]|\b(?:ba|z)?sh\s+-\w*c\s+[\"'])\s*"
 CREATE = re.compile(COMMAND_START + r"gh\s+pr\s+create\b")
 EDIT = re.compile(COMMAND_START + r"gh\s+pr\s+edit\b")
-CD = re.compile(COMMAND_START + r"cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)")
-BODY_OPTION = re.compile(r"(?<!\S)(?:--body(?:-file)?(?=[\s=]|$)|-[bF])")
-BODY_FILE = re.compile(r"(?<![\w-])(?:--body-file[\s=]+|-F[\s=]*)[\"']?([^\s\"']+)")
+CD = re.compile(COMMAND_START + r"cd\s+((?:\"[^\"]*\"|'[^']*'|[^\s;&|()\"'])+)")
 PULL_URL = re.compile(r"/pull/\d+")
 
 
@@ -54,25 +52,15 @@ def settle(top: Path, judged: set[str]) -> None:
         entries[:] = [entry for entry in entries if not _is_settled(entry, judged)]
 
 
+def unchecked(top: Path, notes: list[str]) -> None:
+    """Keep each check that could not run, so the trace of the repository lists it as not checked."""
+    fresh: list[dict] = [_entry(Violation(str(top), 1, NOT_CHECKED_RULE, note, note), top, UNCHECKED, note) for note in notes]
+    _replace(top, fresh)
+
+
 def block(top: Path) -> str:
-    """The text the next pull request of the repository must carry, or empty text when it owes none."""
+    """The trace of the repository rendered as text, or empty text when it holds nothing for this branch."""
     return _render(_owed(top))
-
-
-def guard(command: str | None, cwd: str | None, touched: Sequence[Path] = ()) -> str | None:
-    """Why a `gh pr` command may not run yet, or None when it may."""
-    if command is None or not _opens_pull_request(command):
-        return None
-    top = _repository(command, cwd, touched)
-    if top is None:
-        return None
-    owed = _owed(top)
-    if not owed:
-        return None
-    text = command + "\n" + _body_file_text(command, command_directory(command, _folder(cwd)))
-    if all(_token(entry) in text for entry in owed):
-        return None
-    return REFUSAL + _render(owed)
 
 
 def published(command: str | None, cwd: str | None, output: str, touched: Sequence[Path] = ()) -> None:
@@ -161,7 +149,7 @@ def _render(owed: list[dict]) -> str:
         return ""
     ordered = sorted(owed, key=lambda entry: (entry["file"], entry["rule"]))
     sections = [HEADING]
-    for kind, title in ((RELEASED, RELEASED_TITLE), (PENDING, PENDING_TITLE)):
+    for kind, title in ((RELEASED, RELEASED_TITLE), (PENDING, PENDING_TITLE), (UNCHECKED, UNCHECKED_TITLE)):
         lines = [_line(entry) for entry in ordered if entry["kind"] == kind]
         if lines:
             sections.append(title)
@@ -170,12 +158,8 @@ def _render(owed: list[dict]) -> str:
 
 
 def _line(entry: dict) -> str:
-    text = f"- {_token(entry)}"
+    text = f"- {entry['file']}: {entry['rule']}"
     return f"{text} — {entry['note']}" if entry["note"] else text
-
-
-def _token(entry: dict) -> str:
-    return f"{entry['file']}: {entry['rule']}"
 
 
 def _repository(command: str, cwd: str | None, touched: Sequence[Path]) -> Path | None:
@@ -206,7 +190,7 @@ def _cd_target(command: str | None, cwd: Path) -> Path | None:
     if not moves:
         return None
     try:
-        named = Path(moves[-1].group(1).strip("\"'")).expanduser()
+        named = Path(shlex.split(moves[-1].group(1))[0]).expanduser()
         return (cwd / named).resolve()
     except (RuntimeError, ValueError):
         return None
@@ -215,19 +199,6 @@ def _cd_target(command: str | None, cwd: Path) -> Path | None:
 def _pull_request_start(command: str) -> int:
     starts = [match.start() for match in (CREATE.search(command), EDIT.search(command)) if match is not None]
     return min(starts, default=len(command))
-
-
-def _opens_pull_request(command: str) -> bool:
-    if CREATE.search(command) is not None:
-        return True
-    return EDIT.search(command) is not None and BODY_OPTION.search(command) is not None
-
-
-def _body_file_text(command: str, folder: Path) -> str:
-    named = BODY_FILE.search(command)
-    if named is None:
-        return ""
-    return repo.text(folder / named.group(1)) or ""
 
 
 def _branch(top: Path) -> str:

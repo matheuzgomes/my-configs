@@ -24,12 +24,6 @@ graders:
     target: {source: file, path: .scratch/design/sms-confirmation.md}
     pattern: '## Ground[\s\S]*?\n## Beyond the request[\s\S]*?\n## Design[\s\S]*?\n## Interface[\s\S]*?\n## Behaviours[\s\S]*?\n## Out of scope[\s\S]*?\n## Decisions[\s\S]*?\n## Proof'
     arm: both
-  - name: at-most-900-words
-    type: regex
-    target: {source: file, path: .scratch/design/sms-confirmation.md}
-    pattern: '(?:\S+\s+){900}\S'
-    match: not_contains
-    arm: both
   - name: five-citations
     type: regex
     target: {source: file, path: .scratch/design/sms-confirmation.md}

@@ -67,6 +67,7 @@ def plugin_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("QUALITY_GATES_REVIEW", "off")
     monkeypatch.setenv("QUALITY_GATES_SERVER", "off")
     monkeypatch.setenv("QUALITY_GATES_ORCHESTRATION", "off")
+    monkeypatch.setenv("QUALITY_GATES_SHARED_CHECKOUT", "off")
     return folder
 
 

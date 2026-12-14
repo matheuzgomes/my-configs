@@ -9,7 +9,7 @@ from quality_gates import cognitive, integrity, review_gate
 
 TITLE = "quality-gates checks Python changes; write to pass these rules the first time:"
 RULES = (
-    "- The hook lints each edit: skip your own ruff, mypy and formatter runs; fix what it reports on lines "
+    "- The hook lints each edit: skip your own ruff and formatter runs; fix what it reports on lines "
     "you change. Frequent findings: a datetime carries "
     "a timezone (datetime.now(UTC), tzinfo=UTC); a boolean parameter is keyword-only; an except names the "
     "exceptions the call raises; a function takes at most 5 parameters.",
@@ -22,6 +22,7 @@ RULES = (
     "- Every source line you add runs in a test you write or extend.",
     "- Run pytest when you need its answer; the stop reruns your tests: none that passed may fail now.",
     "- No argument equal to its default; tests assert results, never the arguments a fake received.",
+    "- Before you write Python, have harmless:modern-python loaded; before a test, also harmless:writing-tests.",
     "- In tests: no skip or xfail, empty parametrize, assert on a constant, missing assertion.",
     f"- Hypothesis tests: max_examples to {integrity.MIN_EXAMPLES} or more; never phases or "
     "suppress_health_check; pass each setting by name, never through **options.",

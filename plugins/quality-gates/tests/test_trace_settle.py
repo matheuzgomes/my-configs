@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from quality_gates import trace
-from quality_gates.trace import PENDING, RELEASED, block, guard, published, record, settle
-from test_trace import PENDING_A, REFUSAL, found
+from quality_gates.trace import PENDING, RELEASED, block, published, record, settle
+from test_trace import PENDING_A, found
 
 
 def owe(top: Path, rule: str, kind: str, note: str = "") -> None:
@@ -33,12 +33,6 @@ def test_settle_keeps_a_pending_entry_bound_to_a_branch(repository: Path) -> Non
     published("gh pr create --title t", str(repository), "https://github.com/o/r/pull/1")
     settle(repository, {"src/a.py"})
     assert block(repository) == PENDING_A
-
-
-def test_guard_does_not_match_a_token_across_the_end_of_the_command(repository: Path) -> None:
-    owe(repository, "noXX", RELEASED)
-    command = "gh pr create --title src/a.py: no"
-    assert guard(command, str(repository)) == REFUSAL + "## Quality gates\nLet through without a fix:\n- src/a.py: noXX"
 
 
 def test_published_outside_a_repository_is_a_no_op(tmp_path: Path) -> None:
@@ -69,14 +63,3 @@ def test_cd_target_reads_only_the_moves_before_the_pull_request(command: str, ex
 )
 def test_line_appends_the_note_only_when_there_is_one(note: str, expected: str) -> None:
     assert trace._line({"file": "src/a.py", "rule": "no-comments", "note": note}) == expected
-
-
-@pytest.mark.parametrize(
-    ("command", "expected"),
-    [
-        ("gh pr create --title t", ""),
-        ("gh pr edit 1 --body-file missing.md", ""),
-    ],
-)
-def test_body_file_text_is_empty_without_a_readable_body_file(command: str, expected: str, tmp_path: Path) -> None:
-    assert trace._body_file_text(command, tmp_path) == expected

@@ -51,11 +51,12 @@ def serve(data: Path, root: Path, idle_seconds: float = IDLE_SECONDS) -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        recorded: Signature = signature(root)
         listener: socket.socket | None = _bind(data / SOCKET)
         if listener is None:
             return
         try:
-            _accept_loop(listener, root, idle_seconds)
+            _accept_loop(listener, root, recorded, idle_seconds)
         finally:
             listener.close()
             (data / SOCKET).unlink(missing_ok=True)
@@ -75,9 +76,8 @@ def _bind(path: Path) -> socket.socket | None:
     return listener
 
 
-def _accept_loop(listener: socket.socket, root: Path, idle_seconds: float) -> None:
-    """Serve each connection on its own thread until the listener is idle or the plugin files changed."""
-    recorded = signature(root)
+def _accept_loop(listener: socket.socket, root: Path, recorded: Signature, idle_seconds: float) -> None:
+    """Serve each connection on its own thread until the listener is idle or the plugin files changed from their recorded signature."""
     listener.settimeout(idle_seconds)
     threads: list[threading.Thread] = []
     try:

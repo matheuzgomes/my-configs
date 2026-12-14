@@ -8,6 +8,8 @@ from pathlib import Path
 
 from quality_gates import environment
 
+PROJECT_FILES: tuple[str, ...] = ("pyproject.toml", "setup.cfg", "setup.py", "pytest.ini", "tox.ini")
+
 _read_text: functools.partial[str] = functools.partial(Path.read_text, encoding="utf-8")
 
 
@@ -27,6 +29,25 @@ def root(path: Path) -> Path:
 def containing(folder: Path) -> Path | None:
     """The root of the repository that holds the folder, or None outside a repository."""
     return next((place for place in (folder, *folder.parents) if (place / ".git").exists()), None)
+
+
+def project(folder: Path) -> Path | None:
+    """The project that holds the folder: the nearest of the folder and its parents, up to its repository root, that has one of PROJECT_FILES; the repository root when none has; None outside a repository."""
+    top: Path | None = containing(folder)
+    if top is None:
+        return None
+    chain: tuple[Path, ...] = (folder, *folder.parents)
+    inside: tuple[Path, ...] = chain[: chain.index(top) + 1]
+    return next((place for place in inside if _marked(place)), top)
+
+
+def _marked(place: Path) -> bool:
+    return any((place / name).is_file() for name in PROJECT_FILES)
+
+
+def project_of(path: Path) -> Path:
+    """The project of a file: the project of its folder, or the file's folder outside a repository."""
+    return project(path.parent) or path.parent
 
 
 def text(path: Path) -> str | None:

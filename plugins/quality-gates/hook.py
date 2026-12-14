@@ -103,11 +103,17 @@ def crash_logger(log: Path) -> Iterator[logging.Logger]:
         handler.close()
 
 
+def crash_note(event: str, error: Exception) -> str:
+    """The line that names the crashed event and its error, as the trace lists it."""
+    return f"quality-gates crashed on {event} ({type(error).__name__})"
+
+
 def crash_message(event: str, error: Exception, log: Path) -> str:
     """The text that names the error, what became of the event, and the log holding its traceback."""
     detail = str(error)[:MESSAGE_LIMIT]
-    outcome = "the action waits for your approval" if event in ASKS_ON_CRASH else "this event passed without checking"
-    return f"quality-gates crashed on {event} ({type(error).__name__}: {detail}), so {outcome}; last traceback in {log}"
+    named = f"{crash_note(event, error).removesuffix(')')}: {detail})"
+    outcome = "the action needs the user's approval" if event in ASKS_ON_CRASH else "this event passed without checking"
+    return f"{named}, so {outcome}; last traceback in {log}"
 
 
 def crash_answer(event: str, text: str) -> str:
@@ -118,15 +124,27 @@ def crash_answer(event: str, text: str) -> str:
     return json.dumps({"systemMessage": text, "hookSpecificOutput": decision})
 
 
-def guarded(event: str, action: Callable[[], str]) -> str:
-    """The answer of action, or the crash system message after logging the traceback to errors.log."""
+def _remember_crash(event: str, stdin_text: str, note: str) -> None:
+    """Keep what the crashed event left unchecked; a failure while recording is logged, never raised."""
+    try:
+        from quality_gates import hooks
+
+        hooks.after_crash(event, json.loads(stdin_text), note)
+    except Exception:
+        LOGGER.exception("quality-gates could not record the crash of %s", event)
+
+
+def guarded(event: str, stdin_text: str, action: Callable[[], str]) -> str:
+    """The answer of action, or the crash system message after logging the traceback to errors.log and remembering the crash."""
     try:
         return action()
     except Exception as error:
         log: Path = data_folder() / "errors.log"
         with CRASH_LOCK, crash_logger(log):
             LOGGER.exception("quality-gates crashed on %s", event)
-        return crash_answer(event, crash_message(event, error, log))
+            _remember_crash(event, stdin_text, crash_note(event, error))
+        text = crash_message(event, error, log)
+        return crash_answer(event, text)
 
 
 def _answer(event: str, stdin_text: str) -> str:
@@ -139,7 +157,7 @@ def _answer(event: str, stdin_text: str) -> str:
 
 def respond(event: str, stdin_text: str) -> str:
     """The hook's answer to the event as JSON text, or the crash system message when it fails."""
-    return guarded(event, lambda: _answer(event, stdin_text))
+    return guarded(event, stdin_text, lambda: _answer(event, stdin_text))
 
 
 def main() -> None:
@@ -149,7 +167,8 @@ def main() -> None:
     if found:
         hand_over(found, event)
         return
-    sys.stdout.write(guarded(event, lambda: _answer(event, sys.stdin.read())))
+    stdin_text: str = sys.stdin.read()
+    sys.stdout.write(guarded(event, stdin_text, lambda: _answer(event, stdin_text)))
     if os.environ.get(SERVER_SWITCH) != "off":
         from quality_gates import server
 

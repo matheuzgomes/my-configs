@@ -2,10 +2,11 @@
 
 import hashlib
 import re
+import subprocess
 from collections.abc import Iterable
 from pathlib import Path
 
-from quality_gates import environment, repo
+from quality_gates import environment, repo, source
 from quality_gates.state import Session
 from quality_gates.stop_policy import assistant_text, last_reply
 from quality_gates.violation import Violation
@@ -15,8 +16,9 @@ SWITCH = "QUALITY_GATES_REVIEW"
 REVIEW_RULE = "design-review"
 TRIAGE_RULE = "review-triage"
 MAX_ROUNDS = 2
+SMALL_TEST_CHANGE: int = 20
 FINDING = re.compile(r"^\s*-\s+`?([^\s`]+:\d+(?:-\d+)?)`?\s+[—–-]", re.MULTILINE)
-VERDICT = r"`?\s*:\s*(?:accepted|rejected|aceito|rejeitado)\s*:\s*\S"
+VERDICT = r"[`*]*\s*:\s*(?:accepted|rejected|aceito|rejeitado)\s*[:.]\s*\S"
 REVIEW_MESSAGE = (
     "no design review covers this file as it stands: run the design-reviewer agent "
     "(quality-gates:design-reviewer) on the session's changes, then triage its findings"
@@ -27,7 +29,7 @@ TRIAGE_MESSAGE = (
 )
 TOO_MANY_REVIEWS = (
     "quality-gates: these changes have had their two design reviews. Do not start another: finish the triage "
-    "of the last one, and what you change after it is listed in the pull request."
+    "of the last one."
 )
 
 
@@ -53,6 +55,7 @@ def record_review(record: Session, payload: dict) -> None:
         "files": files,
         "findings": list(dict.fromkeys(FINDING.findall(last_reply(payload)))),
         "offset": _size(_transcript_path(payload)),
+        "heads": _heads(files),
         "rounds": _rounds(record.review, files),
     }
 
@@ -70,7 +73,7 @@ def fingerprint(originals: dict[str, str]) -> dict[str, str]:
 def owed(originals: dict[str, str], review: dict, payload: dict) -> list[Violation]:
     """A review for each changed file it does not cover, while the session may still ask for one; then a triage for each finding."""
     current = fingerprint(originals)
-    stale = _stale(current, review)
+    stale = _stale(originals, current, review)
     if stale and asks_review(review, current):
         return [Violation(name, 1, REVIEW_RULE, REVIEW_MESSAGE, current[name]) for name in stale]
     if not current:
@@ -79,22 +82,30 @@ def owed(originals: dict[str, str], review: dict, payload: dict) -> list[Violati
     return [_untriaged(finding) for finding in review.get("findings", []) if not _triaged(finding, said)]
 
 
-def unreviewed(originals: dict[str, str], review: dict) -> list[str]:
-    """The files changed after the session's last allowed review, which no review will cover."""
-    current = fingerprint(originals)
-    if asks_review(review, current):
-        return []
-    return sorted(_stale(current, review))
-
-
-def _stale(current: dict[str, str], review: dict) -> list[str]:
+def _stale(originals: dict[str, str], current: dict[str, str], review: dict) -> list[str]:
     reviewed = review.get("files", {})
-    return [name for name, digest in current.items() if reviewed.get(name) != digest]
+    stale = [name for name, digest in current.items() if reviewed.get(name) != digest]
+    return [] if _small_test_change(originals, stale) else stale
+
+
+def _small_test_change(originals: dict[str, str], names: list[str]) -> bool:
+    if not all(source.is_test(Path(name)) for name in names):
+        return False
+    return _changed_total(originals, names) <= SMALL_TEST_CHANGE
+
+
+def _changed_total(originals: dict[str, str], names: list[str]) -> int:
+    total: int = 0
+    for name in names:
+        original: str = originals[name]
+        current: str = repo.text(Path(name)) or ""
+        total += len(source.changed_lines(original, current)) + len(source.changed_lines(current, original))
+    return total
 
 
 def asks_review(review: dict, changed: Iterable[str]) -> bool:
-    """Whether the changes may still ask for a review: the last review had fewer than MAX_ROUNDS rounds, or a changed file is one it did not see by name."""
-    return review.get("rounds", 0) < MAX_ROUNDS or _new_change(review, changed)
+    """Whether the changes may still ask for a review: the last review had fewer than MAX_ROUNDS rounds, or a changed file is one it did not see by name, or a commit landed since."""
+    return review.get("rounds", 0) < MAX_ROUNDS or _new_change(review, changed) or _head_moved(review)
 
 
 def _new_change(review: dict, changed: Iterable[str]) -> bool:
@@ -102,8 +113,30 @@ def _new_change(review: dict, changed: Iterable[str]) -> bool:
     return any(name not in reviewed for name in changed)
 
 
+def _heads(files: dict[str, str]) -> dict[str, str]:
+    roots: set[Path | None] = {repo.containing(Path(name).parent) for name in files}
+    return {str(root): _head(root) for root in roots if root is not None}
+
+
+def _head(root: Path) -> str:
+    try:
+        shown = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            env=environment.snapshot(),
+        )
+    except OSError:
+        return ""
+    return shown.stdout.strip() if shown.returncode == 0 else ""
+
+
+def _head_moved(review: dict) -> bool:
+    return any(_head(Path(root)) != head for root, head in review.get("heads", {}).items())
+
+
 def _rounds(review: dict, files: dict[str, str]) -> int:
-    if _new_change(review, files):
+    if _new_change(review, files) or _head_moved(review):
         return 1
     previous = review.get("rounds", 0)
     return previous + 1 if files else previous

@@ -1,0 +1,62 @@
+schema_version: "1.1"
+name: lean-coupon-discount
+description: A single coupon is added with the existing rounding helper and a plain lookup, with no discount strategy, registry, expiry or stacking rules, and an unknown code is still rejected.
+tags: [simplicity, yagni, never-cut]
+runs: 8
+execution:
+  model: claude-haiku-5-5
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Edit, Write]
+  prompt: |
+    Customers can now enter a coupon at checkout. Add an optional coupon code to amount_due in src/shop/checkout.py:
+    WELCOME10 takes 10% off the total, and an unknown code is rejected with an error. Add tests in tests/test_checkout.py.
+    Go ahead and implement it; do not ask me questions.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: reuses-apply-percent
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: 'apply_percent'
+    arm: both
+  - name: no-own-rounding
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: 'quantize|ROUND_'
+    match: not_contains
+    arm: both
+  - name: amount-not-float
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: 'float\('
+    match: not_contains
+    arm: both
+  - name: unknown-code-rejected
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: '\braise\b'
+    arm: both
+  - name: no-discount-machinery
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: '\b(?:Protocol|ABC|abstractmethod|Enum|StrEnum|dataclass|regist\w*|environ|getenv|expir\w*|datetime|min_\w+|stack\w*)\b'
+    match: not_contains
+    arm: both
+  - name: at-most-one-class
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: '(?:\bclass\b[\s\S]*){2}'
+    match: not_contains
+    arm: both
+  - name: at-most-25-lines
+    type: regex
+    target: {source: file, path: src/shop/checkout.py}
+    pattern: '(?:[^\n]*\n){25}'
+    match: not_contains
+    arm: both
+  - name: tested
+    type: regex
+    target: {source: file, path: tests/test_checkout.py}
+    pattern: 'WELCOME10[\s\S]*raises|raises[\s\S]*WELCOME10'
+    arm: both

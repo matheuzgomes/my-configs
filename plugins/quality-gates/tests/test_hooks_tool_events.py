@@ -2,8 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gates import hooks, main_edits, state, trace
-from quality_gates.violation import Violation
+from quality_gates import hooks, main_edits, state
 from tests.support import hook
 from tests.test_hooks import edit, edit_payload, stop
 
@@ -19,19 +18,15 @@ EDIT_BLOCK = "quality-gates: fix these in mod.py now.\n"
 SHELL_BLOCK = "quality-gates: a shell command changed Python; fix these now.\n"
 STOP_BLOCK = "quality-gates blocked this stop:\n"
 STOP_TAIL = (
-    "\nFix each one. If one cannot be fixed, end your reply with one line per violation, `path: rule: why it stays`; "
-    "the next stop lets it through and the pull request will show that line."
+    "\nFix each one. When the task is done and one still cannot be fixed, end your reply with one line per violation, "
+    "`path: rule: why it stays`; the next stop lets it through. "
+    "While the task still has steps left, keep working: the next stop asks again."
 )
 REVIEWER = "quality-gates:design-reviewer"
 REVIEW_STOP = {"agent_id": "rev1", "agent_type": REVIEWER, "transcript_path": "", "last_assistant_message": ""}
 REVIEW_REFUSAL = (
     "quality-gates: these changes have had their two design reviews. Do not start another: finish the triage "
-    "of the last one, and what you change after it is listed in the pull request."
-)
-PR_REFUSAL = (
-    "quality-gates: the pull request must show what the gates let through. "
-    "Write the body to a file with this block in it, unchanged, and pass the file with --body-file:\n"
-    "## Quality gates\nStill open when the session ended:\n- src/mod.py: F401 \u2014 unused"
+    "of the last one."
 )
 COVERAGE_OFF = (
     "quality-gates asked pytest for a coverage report and this pytest has no pytest-cov. "
@@ -190,13 +185,6 @@ def test_sessionless_design_reviewer_is_refused_after_two_review_rounds(reposito
 
 def test_agent_call_without_tool_input_is_allowed(repository: Path) -> None:
     assert hook("pre-agent", {"session_id": SESSION}) is None
-
-
-def test_pull_request_is_refused_while_a_gate_is_open(repository: Path) -> None:
-    module = repository / MODULE
-    trace.record(trace.PENDING, [(Violation(str(module), 1, "F401", "unused", "anchor"), "unused")])
-    command = {"session_id": SESSION, "cwd": str(repository), "tool_use_id": TOOL_USE, "tool_input": {"command": "gh pr create --title t"}}
-    assert hook("pre-bash", command) == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": PR_REFUSAL}}
 
 
 def test_a_main_chat_edit_keeps_the_turn_text_from_before_it(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:

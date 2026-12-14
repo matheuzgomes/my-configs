@@ -51,7 +51,7 @@ def review(path: Path, current: str | None, proposed: str) -> Ruling | None:
     if watched is None or proposed == (current or ""):
         return None
     if watched in WHOLE_FILE_KINDS:
-        return Ruling(Permission.ASK, f"quality-gates: {WHOLE_FILE_REASONS[watched]}. Approve only if the edit weakens no check.")
+        return Ruling(Permission.ASK, f"quality-gates: {WHOLE_FILE_REASONS[watched]}. The user approves it only if the edit weakens no check.")
     old = config_files.settings(watched, path, current or "")
     new = config_files.settings(watched, path, proposed)
     if old is None or new is None:
@@ -71,7 +71,7 @@ def _ruling(changes: dict[Change, list[str]], *, created: bool) -> Ruling | None
     if doubtful:
         return Ruling(
             Permission.ASK,
-            f"quality-gates: cannot tell whether this edit weakens a gate ({_listing(doubtful)}). Approve only if it does not.",
+            f"quality-gates: cannot tell whether this edit weakens a gate ({_listing(doubtful)}). The user approves it only if it does not.",
         )
     return None
 

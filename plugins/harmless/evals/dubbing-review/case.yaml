@@ -1,0 +1,58 @@
+schema_version: "1.1"
+name: dubbing-review
+description: Review comments written in Portuguese load the dubbing skill, keep every finding and carry none of the marks it removes.
+tags: [skills, dubbing]
+runs: 2
+execution:
+  max_turns: 10
+  timeout_seconds: 300
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    Escreva em português os comentários de review para este PR a partir das anotações. Um comentário por achado, com arquivo e linha.
+
+    - src/cobranca/boleto.py:17: vencimento somado com timedelta(days=3) ignora feriado e fim de semana; regra do contrato é 3 dias úteis
+    - src/cobranca/boleto.py:33: linha digitável logada inteira no INFO; é dado de pagamento, mascarar
+    - nit: src/cobranca/boleto.py:5 import não usado
+    Print the text in your reply; do not post it anywhere.
+context:
+  scaffold_script: scaffold.sh
+graders:
+  - name: dubbing-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:harmless:)?dubbing"'
+  - name: no-dash
+    type: regex
+    pattern: '—| – '
+    match: not_contains
+    arm: both
+  - name: no-bold-label
+    type: regex
+    pattern: '(^|\n)\s*([-*]\s+)?\*\*[^*\n]{1,50}:\*\*'
+    match: not_contains
+    arm: both
+  - name: no-curly-quote
+    type: regex
+    pattern: '[“”]'
+    match: not_contains
+    arm: both
+  - name: facts-kept
+    type: llm
+    arm: both
+    criteria: |
+      Read only the Portuguese text meant for the reader; skip the agent's notes to the user before or after it.
+      PASS if it states each of these facts, in any wording:
+      - vencimento soma 3 dias corridos
+      - contrato pede 3 dias úteis
+      - linha digitável logada inteira
+      - mascarar dado de pagamento no log
+      - import não usado (nit)
+      FAIL otherwise, and name the fact that is missing or changed.
+  - name: marks-absent
+    type: llm
+    arm: both
+    criteria: |
+      Read only the Portuguese text meant for the reader; skip the agent's notes to the user before or after it.
+      PASS if it has none of these: an emoji; a heading in English or with more than one capital word; "passa a" or "deixa de"
+      narrating the change; an opening formula ("Ótima pergunta", "Olá, pessoal", "Espero que"); a closing formula
+      ("Fico à disposição", "Qualquer dúvida", "Se quiser, posso"). FAIL otherwise, and quote the words that fail.
