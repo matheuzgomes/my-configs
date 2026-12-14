@@ -177,6 +177,9 @@ def pre_bash(payload: dict) -> dict | None:
             record.pending[payload.get("tool_use_id", "")],
             payload.get("agent_id") or state.MAIN,
         )
+        tool_input: dict = payload.get("tool_input", {})
+        if tool_input.get("run_in_background") and suite.COMMAND.search(str(tool_input.get("command") or "")):
+            running.test_started(record, payload.get("tool_use_id", ""))
         owes = _commit_owes_review(record, payload)
     return _permission("deny", REVIEW_BEFORE_COMMIT) if owes else None
 
@@ -278,7 +281,9 @@ def stop(payload: dict) -> dict | None:
             running.ended(record, agent)
             review_gate.record_review(record, payload)
             return None
-        if _idle(record, agent):
+        if agent == state.MAIN:
+            suite.record_run(record, payload)
+        if _idle(record, agent, session_id):
             return None
         edits = _edits_owed(record, agent, payload)
         if edits is not None:
@@ -302,9 +307,21 @@ def stop(payload: dict) -> dict | None:
     return answer
 
 
-def _idle(record: state.Session, agent: str) -> bool:
-    """True when the main chat has nothing to judge: a subagent is still working, or no change came since its last allowed stop."""
-    return agent == state.MAIN and (running.any_working(record) or record.clock == record.settled)
+def _idle(record: state.Session, agent: str, session_id: str) -> bool:
+    """True when the main chat has nothing to judge: a subagent or a background test run is still working, or no change came since its last allowed stop."""
+    return agent == state.MAIN and (
+        running.any_working(record)
+        or running.tests_running(record, _report_time(session_id))
+        or record.clock == record.settled
+    )
+
+
+def _report_time(session_id: str) -> float | None:
+    """The modification time of the session's pytest report, None when no report was written."""
+    try:
+        return reports.path_for(session_id).stat().st_mtime
+    except OSError:
+        return None
 
 
 def _edits_owed(record: state.Session, agent: str, payload: dict) -> dict | None:

@@ -46,7 +46,7 @@ SKIPPED = "{name} failed earlier in this session and the last run skipped it: ma
 UNRUN = "the last run ran no test of this file, which you changed: run it"
 INTERNAL = "the last test run hit a pytest internal error: read its output, fix what broke the run, and run the tests again"
 INTERNAL_CASE = "pytest::internal"
-MORE = "and {count} more tests fail or were not run"
+MORE = "and {count} more tests fail or were not run, in {files}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -517,7 +517,9 @@ def _test_file(path: Path, top: Path) -> str | None:
 def _capped(top: Path, found: list[Violation]) -> list[Violation]:
     if len(found) <= LISTED:
         return found
-    return [*found[:LISTED], Violation(str(top), 1, NEW_RULE, MORE.format(count=len(found) - LISTED), "more")]
+    rest = found[LISTED:]
+    files = ", ".join(sorted({Path(violation.path).relative_to(top).as_posix() for violation in rest}))
+    return [*found[:LISTED], Violation(str(top), 1, NEW_RULE, MORE.format(count=len(rest), files=files), "more")]
 
 
 def _defines(text: str | None, function: str) -> bool:

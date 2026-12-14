@@ -47,6 +47,7 @@ class Session:
     turn_texts: per Python source file, its text before the main chat's changes of the current user turn.
     traced: the paths of the files whose hard violations the main chat's stops recorded as pending and that no clean stop has settled yet.
     working: per subagent still working, the time of its last hook event.
+    testing: per test command still running in the background, by its tool use id, the time it started.
     """
 
     originals: dict[str, str] = field(default_factory=dict)
@@ -71,6 +72,7 @@ class Session:
     covered: dict = field(default_factory=dict)
     checked: dict = field(default_factory=dict)
     working: dict[str, float] = field(default_factory=dict)
+    testing: dict[str, float] = field(default_factory=dict)
 
     def remember(self, path: str, original: str, agent: str) -> str:
         """Record the edit and return the file's text before the session's first edit."""

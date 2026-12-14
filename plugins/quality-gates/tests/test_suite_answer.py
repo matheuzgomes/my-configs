@@ -10,7 +10,7 @@ from tests.test_suite import _second, _write, with_tests
 
 STAMP = 1_700_000_000_000_000_000
 NOT_RERUN_TEXT = "test_one failed earlier in this session and the last run did not run it: run it again and make it pass"
-MORE_TEXT = "and 1 more tests fail or were not run"
+MORE_TEXT = "and 1 more tests fail or were not run, in tests/test_20.py"
 
 
 def test_the_gate_run_is_answered_as_a_report_stamped_zero_with_its_outcomes() -> None:

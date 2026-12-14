@@ -418,7 +418,7 @@ def test_more_than_listed_new_failures_end_with_the_more_violation(project: Path
     _pytest_run(record, project, "tests/test_many.py")
     found = _owed(record, MAIN, [calc])
     assert len(found) == suite.LISTED + 1
-    assert found[-1].message == suite.MORE.format(count=5)
+    assert found[-1].message == "and 5 more tests fail or were not run, in tests/test_many.py"
 
 
 def test_a_failing_test_turned_parametrized_is_settled_by_its_cases(project: Path):
@@ -755,7 +755,7 @@ def test_twenty_findings_are_all_listed():
 
 def test_twenty_one_findings_list_twenty_and_a_more_violation():
     found = [_finding(index) for index in range(21)]
-    more = Violation("/r", 1, suite.NEW_RULE, "and 1 more tests fail or were not run", "more")
+    more = Violation("/r", 1, suite.NEW_RULE, "and 1 more tests fail or were not run, in f.py", "more")
     assert suite._capped(Path("/r"), found) == [*found[:20], more]
 
 
