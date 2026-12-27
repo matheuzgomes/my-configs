@@ -11,5 +11,5 @@ enabled = false
 [[keys.command]]
 key = "prefix+d"
 type = "shell"
-command = 'PATH="$HOME/.local/bin:$PATH" exec uv run -q --project "$HOME/deck" deck --tab'
+command = 'PATH="$HOME/.local/bin:$PATH" exec deck --tab'
 description = "Go to the Deck"
