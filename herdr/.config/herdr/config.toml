@@ -5,6 +5,10 @@ toggle_sidebar = "prefix+p"
 [theme]
 auto_switch = false
 
+[ui]
+sidebar_start_collapsed = true
+sidebar_collapsed_mode = "hidden"
+
 [ui.sound]
 enabled = false
 
